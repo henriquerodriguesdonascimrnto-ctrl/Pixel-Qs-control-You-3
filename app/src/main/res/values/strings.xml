@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Pixel Qs control You 3</string>
+    <string name="service_notification_channel_name">Serviço Pixel Qs</string>
+    <string name="service_notification_channel_desc">Mantém o gesto de puxar a central de controle sempre ativo em segundo plano.</string>
+    <string name="service_notification_text">Pixel Qs control You 3 ativo • Toque para configurar</string>
+    <string name="accessibility_service_label">Pixel Qs control You 3</string>
+    <string name="accessibility_service_description">Opcional: permite recolher a barra de notificações original, tirar captura de tela e abrir o menu de energia pelos atalhos da central.</string>
+</resources>

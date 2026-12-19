@@ -1,0 +1,468 @@
+package com.example.system
+
+import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.location.LocationManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import android.telephony.TelephonyManager
+import com.example.data.BatteryMonitor
+import com.example.data.RingerState
+import com.example.data.SystemStatus
+import com.example.service.PixelAccessibilityService
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlin.math.roundToInt
+
+/**
+ * Real Android system hardware & settings controller for all 2-page Pixel QS tiles.
+ */
+class SystemController private constructor(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val notificationManager =
+        appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val connectivityManager =
+        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val wifiManager =
+        appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private val locationManager =
+        appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    private val telephonyManager =
+        appContext.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+
+    private val _status = MutableStateFlow(SystemStatus())
+    val status: StateFlow<SystemStatus> = _status.asStateFlow()
+
+    private var torchCameraId: String? = findTorchCameraId()
+    private var caffeineWakeLock: PowerManager.WakeLock? = null
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId == torchCameraId) {
+                _status.update { it.copy(flashlightEnabled = enabled) }
+            }
+        }
+    }
+
+    init {
+        try {
+            cameraManager.registerTorchCallback(torchCallback, null)
+        } catch (_: Exception) {
+        }
+        refreshStatus()
+    }
+
+    private fun findTorchCameraId(): String? = try {
+        cameraManager.cameraIdList.firstOrNull { id ->
+            val chars = cameraManager.getCameraCharacteristics(id)
+            chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    fun refreshStatus() {
+        val battery = BatteryMonitor.readCurrentBattery(appContext)
+        val wifiOn = isWifiEnabled()
+        val mobileOn = isCellularConnected()
+        val btOn = isBluetoothEnabled()
+        val dndOn = isDndActive()
+        val airplaneOn = Settings.Global.getInt(
+            appContext.contentResolver,
+            Settings.Global.AIRPLANE_MODE_ON,
+            0
+        ) == 1
+        val autoRotate = try {
+            Settings.System.getInt(
+                appContext.contentResolver,
+                Settings.System.ACCELEROMETER_ROTATION,
+                1
+            ) == 1
+        } catch (_: Exception) {
+            true
+        }
+        val brightness = readBrightnessNormalized()
+        val ringer = when (audioManager.ringerMode) {
+            AudioManager.RINGER_MODE_VIBRATE -> RingerState.VIBRATE
+            AudioManager.RINGER_MODE_SILENT -> RingerState.SILENT
+            else -> RingerState.NORMAL
+        }
+        val locationOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            locationManager?.isLocationEnabled ?: false
+        } else {
+            @Suppress("DEPRECATION")
+            Settings.Secure.getInt(
+                appContext.contentResolver,
+                Settings.Secure.LOCATION_MODE,
+                Settings.Secure.LOCATION_MODE_OFF
+            ) != Settings.Secure.LOCATION_MODE_OFF
+        }
+        val inversion = try {
+            Settings.Secure.getInt(
+                appContext.contentResolver,
+                "accessibility_display_inversion_enabled",
+                0
+            ) == 1
+        } catch (_: Exception) {
+            false
+        }
+        val carrier = try {
+            val raw = telephonyManager?.networkOperatorName.orEmpty().trim()
+            if (raw.isNotEmpty()) raw else "Operadora"
+        } catch (_: Exception) {
+            "Operadora"
+        }
+
+        _status.update { current ->
+            current.copy(
+                wifiEnabled = wifiOn,
+                wifiLabel = if (wifiOn) "Conectado" else "Desativado",
+                mobileDataEnabled = mobileOn,
+                carrierName = carrier,
+                signalLevel = if (airplaneOn) 0 else if (mobileOn) 4 else 3,
+                bluetoothEnabled = btOn,
+                dndEnabled = dndOn,
+                airplaneModeEnabled = airplaneOn,
+                autoRotateEnabled = autoRotate,
+                ringerMode = ringer,
+                locationEnabled = locationOn,
+                batterySaverEnabled = powerManager.isPowerSaveMode,
+                caffeineEnabled = caffeineWakeLock?.isHeld == true,
+                colorInversionEnabled = inversion,
+                brightness = brightness,
+                battery = battery
+            )
+        }
+    }
+
+    private fun isWifiEnabled(): Boolean = try {
+        val nw = connectivityManager.activeNetwork
+        val caps = nw?.let { connectivityManager.getNetworkCapabilities(it) }
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            true
+        } else {
+            wifiManager?.isWifiEnabled == true
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun isCellularConnected(): Boolean = try {
+        val nw = connectivityManager.activeNetwork
+        val caps = nw?.let { connectivityManager.getNetworkCapabilities(it) }
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun isBluetoothEnabled(): Boolean = try {
+        val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        bm?.adapter?.isEnabled == true
+    } catch (_: SecurityException) {
+        false
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun isDndActive(): Boolean = try {
+        val filter = notificationManager.currentInterruptionFilter
+        filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun readBrightnessNormalized(): Float = try {
+        val raw = Settings.System.getInt(
+            appContext.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS,
+            150
+        )
+        (raw / 255f).coerceIn(0.02f, 1f)
+    } catch (_: Exception) {
+        0.65f
+    }
+
+    fun setBrightness(normalized: Float): Boolean {
+        val clamped = normalized.coerceIn(0.02f, 1f)
+        _status.update { it.copy(brightness = clamped) }
+        if (!Settings.System.canWrite(appContext)) return false
+        return try {
+            Settings.System.putInt(
+                appContext.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            Settings.System.putInt(
+                appContext.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+                (clamped * 255f).roundToInt().coerceIn(5, 255)
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun toggleFlashlight(): String? {
+        hapticTick()
+        val id = torchCameraId ?: run {
+            torchCameraId = findTorchCameraId()
+            torchCameraId
+        } ?: return "Lanterna indisponível neste dispositivo"
+
+        return try {
+            val next = !_status.value.flashlightEnabled
+            cameraManager.setTorchMode(id, next)
+            _status.update { it.copy(flashlightEnabled = next) }
+            null
+        } catch (_: Exception) {
+            "Não foi possível alternar a lanterna"
+        }
+    }
+
+    fun toggleAutoRotate(): Boolean {
+        hapticTick()
+        if (!Settings.System.canWrite(appContext)) {
+            PermissionHelper.openWriteSettings(appContext)
+            return false
+        }
+        return try {
+            val next = !_status.value.autoRotateEnabled
+            Settings.System.putInt(
+                appContext.contentResolver,
+                Settings.System.ACCELEROMETER_ROTATION,
+                if (next) 1 else 0
+            )
+            _status.update { it.copy(autoRotateEnabled = next) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun toggleDnd(): Boolean {
+        hapticTick()
+        if (!notificationManager.isNotificationPolicyAccessGranted) {
+            PermissionHelper.openDndPolicySettings(appContext)
+            return false
+        }
+        return try {
+            val next = !_status.value.dndEnabled
+            notificationManager.setInterruptionFilter(
+                if (next) NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                else NotificationManager.INTERRUPTION_FILTER_ALL
+            )
+            _status.update { it.copy(dndEnabled = next) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun cycleRingerMode(): RingerState {
+        hapticTick()
+        val current = _status.value.ringerMode
+        val next = when (current) {
+            RingerState.NORMAL -> RingerState.VIBRATE
+            RingerState.VIBRATE -> {
+                if (notificationManager.isNotificationPolicyAccessGranted) RingerState.SILENT
+                else RingerState.NORMAL
+            }
+            RingerState.SILENT -> RingerState.NORMAL
+        }
+        try {
+            audioManager.ringerMode = when (next) {
+                RingerState.NORMAL -> AudioManager.RINGER_MODE_NORMAL
+                RingerState.VIBRATE -> AudioManager.RINGER_MODE_VIBRATE
+                RingerState.SILENT -> AudioManager.RINGER_MODE_SILENT
+            }
+            _status.update { it.copy(ringerMode = next) }
+        } catch (_: SecurityException) {
+            PermissionHelper.openDndPolicySettings(appContext)
+        } catch (_: Exception) {
+        }
+        return _status.value.ringerMode
+    }
+
+    @Suppress("DEPRECATION")
+    fun toggleCaffeine(): Boolean {
+        hapticTick()
+        val currentlyActive = _status.value.caffeineEnabled
+        if (currentlyActive) {
+            try {
+                if (caffeineWakeLock?.isHeld == true) caffeineWakeLock?.release()
+            } catch (_: Exception) {
+            }
+            caffeineWakeLock = null
+            _status.update { it.copy(caffeineEnabled = false) }
+            return false
+        } else {
+            return try {
+                val wl = powerManager.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE,
+                    "pixelqs:caffeine"
+                )
+                wl.setReferenceCounted(false)
+                wl.acquire(30 * 60 * 1000L) // Safety timeout: 30 min
+                caffeineWakeLock = wl
+                _status.update { it.copy(caffeineEnabled = true) }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    fun openWifiPanel() {
+        hapticTick()
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+        } else {
+            Intent(Settings.ACTION_WIFI_SETTINGS)
+        }
+        PermissionHelper.safeStart(appContext, intent)
+    }
+
+    fun openMobileDataPanel() {
+        hapticTick()
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+        } else {
+            Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)
+        }
+        PermissionHelper.safeStart(appContext, intent)
+    }
+
+    fun openBluetoothSettings() {
+        hapticTick()
+        PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+    }
+
+    fun openAirplaneSettings() {
+        hapticTick()
+        PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
+    }
+
+    fun openLocationSettings() {
+        hapticTick()
+        PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+    }
+
+    fun openHotspotSettings() {
+        hapticTick()
+        val tetherIntent = Intent().setClassName(
+            "com.android.settings",
+            "com.android.settings.TetherSettings"
+        )
+        if (!PermissionHelper.safeStart(appContext, tetherIntent)) {
+            PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }
+    }
+
+    fun openBatterySaverSettings() {
+        hapticTick()
+        if (!PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))) {
+            PermissionHelper.safeStart(appContext, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+        }
+    }
+
+    fun openPrivateDnsSettings() {
+        hapticTick()
+        if (!PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_WIRELESS_SETTINGS))) {
+            PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    fun openColorInversionSettings() {
+        hapticTick()
+        PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    fun openCalculator(): Boolean {
+        hapticTick()
+        val calcIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_APP_CALCULATOR)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return PermissionHelper.safeStart(appContext, calcIntent)
+    }
+
+    fun triggerScreenshot(): Boolean {
+        hapticTick()
+        val service = PixelAccessibilityService.instance
+        if (service != null) {
+            return service.performScreenshot()
+        }
+        PermissionHelper.openAccessibilitySettings(appContext)
+        return false
+    }
+
+    fun triggerPowerDialog(): Boolean {
+        hapticTick()
+        val service = PixelAccessibilityService.instance
+        if (service != null) {
+            return service.performPowerDialog()
+        }
+        return false
+    }
+
+    fun hapticTick() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator.vibrate(
+                    VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val v = appContext.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(14)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun dismissNativeShade() {
+        try {
+            @Suppress("DEPRECATION")
+            appContext.sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
+        } catch (_: Exception) {
+        }
+        PixelAccessibilityService.instance?.dismissShade()
+    }
+
+    companion object {
+        @Volatile
+        private var instance: SystemController? = null
+
+        fun getInstance(context: Context): SystemController =
+            instance ?: synchronized(this) {
+                instance ?: SystemController(context).also { instance = it }
+            }
+    }
+}

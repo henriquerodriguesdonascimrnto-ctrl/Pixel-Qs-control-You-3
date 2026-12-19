@@ -1,0 +1,6 @@
+{
+  "name": "Pixel Qs control You 3",
+  "description": "Central de Controle e Notificações em 2 estágios estilo Google Pixel Android 16 com Material 3 Expressive 100% sólido e 24 paletas dinâmicas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
