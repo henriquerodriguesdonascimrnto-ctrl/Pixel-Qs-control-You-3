@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">Central em 2 estágios • Material 3 Expressive</string>
-    <string name="splash_version">v3.0 beta 2</string>
+    <string name="splash_version">v3.1 Beta 2</string>
 
     <!-- Serviço e Acessibilidade -->
     <string name="service_notification_channel_name">Serviço Pixel Qs</string>
@@ -48,7 +48,12 @@
     <!-- Configurações -->
     <string name="settings_title">Configurações</string>
     <string name="settings_back_cd">Voltar</string>
-    <string name="settings_new_badge">NOVO v3.0</string>
+    <string name="settings_version_fmt">Versão %1$s</string>
+    <string name="settings_dimensions_title">Ajuste de Dimensões / Altura</string>
+    <string name="settings_dimensions_desc">Ajuste separadamente a altura dos atalhos e da barra de brilho</string>
+    <string name="settings_tile_height_label">Altura dos Atalhos (Tiles / Pílulas)</string>
+    <string name="settings_brightness_height_label">Altura da Barra de Brilho</string>
+    <string name="settings_dimensions_reset">Restaurar padrão</string>
     <string name="settings_dynamic_wp_title">Cor Dinâmica Automática (Wallpaper)</string>
     <string name="settings_dynamic_wp_desc">Extrai a cor dominante (64×64px) ao trocar o papel de parede</string>
     <string name="settings_block_shade_title">Bloquear central original do sistema</string>
@@ -175,4 +180,6 @@
     <string name="msg_calc_missing">Calculadora não encontrada</string>
     <string name="msg_torch_unavailable">Lanterna indisponível neste dispositivo</string>
     <string name="msg_torch_error">Não foi possível alternar a lanterna</string>
+    <string name="msg_bt_perm_needed">Conceda a permissão de Bluetooth nas configurações do app</string>
+    <string name="msg_bt_fallback_settings">O sistema restringiu a troca direta — abrindo ajustes do Bluetooth</string>
 </resources>

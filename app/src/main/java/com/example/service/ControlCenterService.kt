@@ -1,5 +1,6 @@
 package com.example.service
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -24,6 +26,8 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -89,12 +93,14 @@ class ControlCenterService : Service() {
 
     private var panelView: ComposeView? = null
     private var panelWindowManager: WindowManager? = null
+    private var panelUsesA11yOverlay: Boolean = false
     private var composeOwner: ServiceComposeOwner? = null
 
     private var wallpaperReceiver: WallpaperChangeReceiver? = null
     private var batteryReceiver: BroadcastReceiver? = null
 
     private val dragDeltaPx = MutableStateFlow(0f)
+    private val _isPanelVisible = MutableStateFlow(false)
     private var guideHideRunnable: Runnable? = null
 
     override fun onCreate() {
@@ -108,6 +114,7 @@ class ControlCenterService : Service() {
         startForegroundSafe()
         registerDynamicReceivers()
         setupTopGestureHandle()
+        preloadPanelView()
         observePreferences()
         _isRunning.value = true
     }
@@ -134,6 +141,8 @@ class ControlCenterService : Service() {
         _isRunning.value = false
         _usingAccessibilityOverlay.value = false
         isPanelOpen = false
+        isClosing = false
+        _isPanelVisible.value = false
         removePanelView()
         removeHandleView()
         unregisterDynamicReceivers()
@@ -275,11 +284,16 @@ class ControlCenterService : Service() {
     private fun reattachHandleForAccessibilityChange() {
         mainHandler.post {
             val a11yConnected = PixelAccessibilityService.instance != null
-            if (handleView != null && handleUsesA11yOverlay == a11yConnected) {
-                return@post
+            if (handleView == null || handleUsesA11yOverlay != a11yConnected) {
+                removeHandleView()
+                setupTopGestureHandle()
             }
-            removeHandleView()
-            setupTopGestureHandle()
+            if (panelView == null || panelUsesA11yOverlay != a11yConnected) {
+                val reopenAfter = isPanelOpen
+                removePanelView()
+                preloadPanelView()
+                if (reopenAfter) showPanel()
+            }
         }
     }
 
@@ -289,6 +303,11 @@ class ControlCenterService : Service() {
         var startY = 0f
         var opened = false
         setOnTouchListener { _, event ->
+            // Block trigger while panel is open, closing, in cooldown, or on lock screen / screen off
+            if (isPanelOpen || isClosing || isInCloseCooldown() || isKeyguardLockedOrScreenOff(this@ControlCenterService)) {
+                opened = false
+                return@setOnTouchListener false
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startY = event.rawY
@@ -454,6 +473,9 @@ class ControlCenterService : Service() {
 
     fun openStageOne(dismissNative: Boolean = true) {
         mainHandler.post {
+            if (isPanelOpen || isClosing || isInCloseCooldown() || isKeyguardLockedOrScreenOff(this)) {
+                return@post
+            }
             markTriggerActivated()
             if (dismissNative && prefs.state.value.blockSystemShade) {
                 systemController.dismissNativeShade()
@@ -470,23 +492,31 @@ class ControlCenterService : Service() {
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    v.windowInsetsController?.apply {
-                        systemBarsBehavior =
-                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                        hide(WindowInsets.Type.statusBars())
-                    }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && view.isAttachedToWindow) {
+            runCatching {
+                view.windowInsetsController?.apply {
+                    systemBarsBehavior =
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsets.Type.statusBars())
                 }
-                override fun onViewDetachedFromWindow(v: View) {
-                    v.removeOnAttachStateChangeListener(this)
-                }
-            })
+            }
         }
     }
 
-    private fun buildPanelLayoutParams(useA11yOverlay: Boolean): WindowManager.LayoutParams {
+    @Suppress("DEPRECATION")
+    private fun restoreStatusBar(view: View) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && view.isAttachedToWindow) {
+                view.windowInsetsController?.show(WindowInsets.Type.statusBars())
+            }
+            view.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        }
+    }
+
+    private fun buildPanelLayoutParams(
+        useA11yOverlay: Boolean,
+        interactive: Boolean
+    ): WindowManager.LayoutParams {
         val windowType = when {
             useA11yOverlay -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
@@ -495,15 +525,24 @@ class ControlCenterService : Service() {
         }
 
         @Suppress("DEPRECATION")
+        val flags = if (interactive) {
+            WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        }
+
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             windowType,
-            WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-            PixelFormat.OPAQUE
+            flags,
+            PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 0
@@ -518,15 +557,14 @@ class ControlCenterService : Service() {
         }
     }
 
-    private fun showPanel() {
+    /**
+     * Pre-loads the ComposeView once and keeps it attached as View.GONE when closed so opening
+     * and closing never pays addView/removeView or composition startup cost on Android 13/14.
+     */
+    private fun preloadPanelView() {
+        if (panelView != null) return
         val target = resolveOverlayTarget() ?: return
         val (_, targetWm, usesA11y) = target
-
-        isPanelOpen = true
-        systemController.refreshStatus()
-        PixelNotificationListener.instance?.refreshNotifications()
-
-        if (panelView != null) return
 
         val owner = ServiceComposeOwner()
         owner.onCreate()
@@ -534,14 +572,17 @@ class ControlCenterService : Service() {
         composeOwner = owner
 
         val view = ComposeView(this).apply {
+            visibility = View.GONE
+            alpha = 0f
+            translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.12f
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
-            applyFullscreenImmersive(this)
             setContent {
                 val snap by prefs.state.collectAsState()
                 val sysStatus by systemController.status.collectAsState()
                 val notifications by PixelNotificationListener.notifications.collectAsState()
+                val visible by _isPanelVisible.collectAsState()
                 val palette = ExpressiveColorDatabase.getById(snap.activePaletteId)
                 val dark = when (snap.themeMode) {
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -565,6 +606,17 @@ class ControlCenterService : Service() {
                             tileLayout = snap.tileLayout,
                             controller = systemController,
                             externalDragPx = dragOffset,
+                            isPanelVisible = visible,
+                            tileHeightDp = snap.tileHeightDp,
+                            brightnessHeightDp = snap.brightnessHeightDp,
+                            onRequestBluetoothPermission = {
+                                hidePanel(immediate = true)
+                                val appDetails = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:$packageName")
+                                )
+                                PermissionHelper.safeStart(this@ControlCenterService, appDetails)
+                            },
                             onUpdateTileLayout = { updated ->
                                 prefs.setTileLayout(updated)
                             },
@@ -572,7 +624,7 @@ class ControlCenterService : Service() {
                                 prefs.resetTileLayout()
                             },
                             onOpenSettings = {
-                                hidePanel()
+                                hidePanel(immediate = true)
                                 val intent = Intent(this@ControlCenterService, MainActivity::class.java).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                     putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true)
@@ -580,7 +632,7 @@ class ControlCenterService : Service() {
                                 startActivity(intent)
                             },
                             onNotificationClick = { item ->
-                                hidePanel()
+                                hidePanel(immediate = true)
                                 PixelNotificationListener.openNotification(this@ControlCenterService, item)
                             },
                             onDismissNotification = { key ->
@@ -590,11 +642,11 @@ class ControlCenterService : Service() {
                                 PixelNotificationListener.instance?.clearAllNotifications()
                             },
                             onRequestNotificationAccess = {
-                                hidePanel()
+                                hidePanel(immediate = true)
                                 PermissionHelper.openNotificationListenerSettings(this@ControlCenterService)
                             },
                             onClose = {
-                                hidePanel()
+                                hidePanel(immediate = true)
                             }
                         )
                     }
@@ -603,46 +655,120 @@ class ControlCenterService : Service() {
         }
 
         val attachedPrimary = runCatching {
-            targetWm.addView(view, buildPanelLayoutParams(usesA11y))
+            targetWm.addView(view, buildPanelLayoutParams(usesA11y, interactive = false))
             panelView = view
             panelWindowManager = targetWm
+            panelUsesA11yOverlay = usesA11y
         }.isSuccess
 
         if (!attachedPrimary) {
             if (usesA11y && Settings.canDrawOverlays(this)) {
                 val attachedFallback = runCatching {
-                    appWindowManager.addView(view, buildPanelLayoutParams(false))
+                    appWindowManager.addView(view, buildPanelLayoutParams(false, interactive = false))
                     panelView = view
                     panelWindowManager = appWindowManager
+                    panelUsesA11yOverlay = false
                 }.isSuccess
                 if (attachedFallback) return
             }
-            isPanelOpen = false
             owner.onDestroy()
             composeOwner = null
         }
     }
 
-    private fun hidePanel() {
-        isPanelOpen = false
-        dragDeltaPx.value = 0f
-        removePanelView()
+    private fun showPanel() {
+        if (isPanelOpen || isClosing) return
+        if (panelView == null) {
+            preloadPanelView()
+        }
+        val view = panelView ?: return
+        val wm = panelWindowManager ?: appWindowManager
+
+        isPanelOpen = true
+        isClosing = false
+        _isPanelVisible.value = true
+        systemController.refreshStatus()
+        PixelNotificationListener.instance?.refreshNotifications()
+
+        runCatching {
+            wm.updateViewLayout(view, buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true))
+        }
+        view.animate().cancel()
+        view.visibility = View.VISIBLE
+        view.alpha = 0f
+        view.translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.08f
+        applyFullscreenImmersive(view)
+        view.animate()
+            .translationY(0f)
+            .alpha(1f)
+            .setDuration(OPEN_ANIM_MS)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .withLayer()
+            .start()
     }
 
-    @Suppress("DEPRECATION")
+    private fun hidePanel(immediate: Boolean = false) {
+        if (!isPanelOpen && !isClosing && panelView?.visibility != View.VISIBLE) {
+            dragDeltaPx.value = 0f
+            _isPanelVisible.value = false
+            return
+        }
+        val view = panelView
+        val wm = panelWindowManager ?: appWindowManager
+        isPanelOpen = false
+        lastCloseMillis = System.currentTimeMillis()
+        dragDeltaPx.value = 0f
+        _isPanelVisible.value = false
+
+        if (view == null) {
+            isClosing = false
+            return
+        }
+
+        view.animate().cancel()
+        if (immediate) {
+            isClosing = false
+            view.alpha = 0f
+            view.translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.12f
+            view.visibility = View.GONE
+            restoreStatusBar(view)
+            runCatching {
+                wm.updateViewLayout(view, buildPanelLayoutParams(panelUsesA11yOverlay, interactive = false))
+            }
+            return
+        }
+
+        isClosing = true
+        view.animate()
+            .translationY(-resources.displayMetrics.heightPixels.toFloat() * 0.10f)
+            .alpha(0f)
+            .setDuration(CLOSE_ANIM_MS)
+            .setInterpolator(AccelerateInterpolator(1.4f))
+            .withLayer()
+            .withEndAction {
+                view.visibility = View.GONE
+                restoreStatusBar(view)
+                runCatching {
+                    wm.updateViewLayout(view, buildPanelLayoutParams(panelUsesA11yOverlay, interactive = false))
+                }
+                lastCloseMillis = System.currentTimeMillis()
+                isClosing = false
+            }
+            .start()
+    }
+
     private fun removePanelView() {
         val wm = panelWindowManager ?: appWindowManager
         panelView?.let { v ->
+            v.animate().cancel()
+            restoreStatusBar(v)
             runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    v.windowInsetsController?.show(WindowInsets.Type.statusBars())
-                }
-                v.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
                 wm.removeView(v)
             }
         }
         panelView = null
         panelWindowManager = null
+        panelUsesA11yOverlay = false
         composeOwner?.onDestroy()
         composeOwner = null
     }
@@ -679,6 +805,9 @@ class ControlCenterService : Service() {
         private const val CHANNEL_ID = "pixel_qs_persistent_channel"
         private const val NOTIFICATION_ID = 1601
         private const val TRIGGER_GUARD_WINDOW_MS = 1800L
+        private const val CLOSE_DEBOUNCE_MS = 450L
+        private const val OPEN_ANIM_MS = 200L
+        private const val CLOSE_ANIM_MS = 160L
         private const val GUIDE_FLASH_DURATION_MS = 3000L
         const val MIN_TRIGGER_HEIGHT_DP = 24
         const val MAX_TRIGGER_HEIGHT_DP = 64
@@ -700,6 +829,13 @@ class ControlCenterService : Service() {
             private set
 
         @Volatile
+        var isClosing: Boolean = false
+            private set
+
+        @Volatile
+        private var lastCloseMillis: Long = 0L
+
+        @Volatile
         private var lastTriggerMillis: Long = 0L
 
         private val _isRunning = MutableStateFlow(false)
@@ -714,6 +850,20 @@ class ControlCenterService : Service() {
 
         fun isWithinTriggerGuardWindow(): Boolean =
             System.currentTimeMillis() - lastTriggerMillis <= TRIGGER_GUARD_WINDOW_MS
+
+        fun isInCloseCooldown(): Boolean =
+            System.currentTimeMillis() - lastCloseMillis < CLOSE_DEBOUNCE_MS
+
+        fun isKeyguardLockedOrScreenOff(context: Context): Boolean {
+            val pm = runCatching {
+                context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            }.getOrNull()
+            if (pm != null && !pm.isInteractive) return true
+            val km = runCatching {
+                context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            }.getOrNull()
+            return km?.isKeyguardLocked == true
+        }
 
         fun onAccessibilityStateChanged() {
             instance?.reattachHandleForAccessibilityChange()

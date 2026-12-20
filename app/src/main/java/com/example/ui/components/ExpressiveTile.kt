@@ -83,11 +83,15 @@ fun ExpressiveLargeTile(
         label = "tile_bounce_large"
     )
 
+    val activeCorner = (height * 0.34f).coerceIn(16.dp, 26.dp)
+    val inactiveCorner = (height / 2f).coerceAtLeast(24.dp)
     val cornerRadius by animateDpAsState(
-        targetValue = if (active) 22.dp else (height / 2f),
+        targetValue = if (active) activeCorner else inactiveCorner,
         animationSpec = FastDpTween,
         label = "tile_shape_large"
     )
+    val iconSize = (height * 0.34f).coerceIn(20.dp, 26.dp)
+    val horizPad = (height * 0.22f).coerceIn(12.dp, 18.dp)
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
@@ -127,7 +131,7 @@ fun ExpressiveLargeTile(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = horizPad),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
@@ -139,7 +143,7 @@ fun ExpressiveLargeTile(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(iconSize)
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -209,11 +213,14 @@ fun ExpressiveSmallTile(
         label = "tile_bounce_small"
     )
 
+    val activeCorner = (height * 0.28f).coerceIn(14.dp, 22.dp)
+    val inactiveCorner = (height / 2f).coerceAtLeast(24.dp)
     val cornerRadius by animateDpAsState(
-        targetValue = if (active) 18.dp else (height / 2f),
+        targetValue = if (active) activeCorner else inactiveCorner,
         animationSpec = FastDpTween,
         label = "tile_shape_small"
     )
+    val iconSize = (height * 0.36f).coerceIn(20.dp, 28.dp)
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
@@ -259,7 +266,7 @@ fun ExpressiveSmallTile(
             imageVector = icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(iconSize)
         )
         if (editMode) {
             Box(
@@ -290,6 +297,7 @@ fun ExpressiveCompactPill(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    height: Dp = 54.dp,
     onLongClick: (() -> Unit)? = null,
     testTag: String = "qs_compact_pill"
 ) {
@@ -304,11 +312,15 @@ fun ExpressiveCompactPill(
         label = "pill_bounce"
     )
 
+    val activeCorner = (height * 0.34f).coerceIn(15.dp, 24.dp)
+    val inactiveCorner = (height / 2f).coerceAtLeast(24.dp)
     val cornerRadius by animateDpAsState(
-        targetValue = if (active) 20.dp else 28.dp,
+        targetValue = if (active) activeCorner else inactiveCorner,
         animationSpec = FastDpTween,
         label = "pill_shape"
     )
+    val innerCircleSize = (height * 0.54f).coerceIn(26.dp, 36.dp)
+    val innerIconSize = (height * 0.32f).coerceIn(15.dp, 22.dp)
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
@@ -324,7 +336,7 @@ fun ExpressiveCompactPill(
 
     Box(
         modifier = modifier
-            .height(54.dp)
+            .height(height)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -348,7 +360,7 @@ fun ExpressiveCompactPill(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(innerCircleSize)
                     .clip(CircleShape)
                     .background(if (active) tokens.onTileActive else tokens.surfaceCard),
                 contentAlignment = Alignment.Center
@@ -357,7 +369,7 @@ fun ExpressiveCompactPill(
                     imageVector = icon,
                     contentDescription = null,
                     tint = if (active) tokens.tileActive else tokens.onTileInactive,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(innerIconSize)
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))

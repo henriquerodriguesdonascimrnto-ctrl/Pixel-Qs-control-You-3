@@ -126,6 +126,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setTileHeightDp(heightDp: Int) {
+        prefs.setTileHeightDp(heightDp)
+    }
+
+    fun setBrightnessHeightDp(heightDp: Int) {
+        prefs.setBrightnessHeightDp(heightDp)
+    }
+
+    fun resetDimensions() {
+        prefs.resetDimensions()
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         prefs.setThemeMode(mode)
     }

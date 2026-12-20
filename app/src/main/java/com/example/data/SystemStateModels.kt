@@ -178,6 +178,8 @@ data class AppPrefsSnapshot(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val triggerPosition: TriggerPosition = TriggerPosition.FULL,
     val triggerHeightDp: Int = 40,
+    val tileHeightDp: Int = 64,
+    val brightnessHeightDp: Int = 48,
     val showTriggerGuide: Boolean = false,
     val serviceEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

@@ -354,6 +354,51 @@ class SystemController private constructor(context: Context) {
         PermissionHelper.safeStart(appContext, intent)
     }
 
+    @Suppress("DEPRECATION")
+    fun toggleBluetooth(
+        onNeedsPermission: () -> Unit,
+        onFallbackSettings: () -> Unit
+    ): Boolean? {
+        hapticTick()
+        if (!PermissionHelper.hasBluetoothConnectPermission(appContext)) {
+            onNeedsPermission()
+            return null
+        }
+        val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = bm?.adapter ?: run {
+            onFallbackSettings()
+            openBluetoothSettings()
+            return null
+        }
+        return try {
+            val currentlyEnabled = adapter.isEnabled
+            val nextEnabled = !currentlyEnabled
+            val accepted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Android 13+ blocks third-party programmatic Bluetooth toggles.
+                // Attempt once safely, then fall back to system Bluetooth settings.
+                if (nextEnabled) adapter.enable() else adapter.disable()
+            } else {
+                if (nextEnabled) adapter.enable() else adapter.disable()
+            }
+            if (accepted) {
+                _status.update { it.copy(bluetoothEnabled = nextEnabled) }
+                nextEnabled
+            } else {
+                onFallbackSettings()
+                openBluetoothSettings()
+                null
+            }
+        } catch (_: SecurityException) {
+            onFallbackSettings()
+            openBluetoothSettings()
+            null
+        } catch (_: Exception) {
+            onFallbackSettings()
+            openBluetoothSettings()
+            null
+        }
+    }
+
     fun openBluetoothSettings() {
         hapticTick()
         PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))

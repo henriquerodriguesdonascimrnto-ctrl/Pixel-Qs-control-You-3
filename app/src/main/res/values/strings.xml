@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">2-stage control center • Material 3 Expressive</string>
-    <string name="splash_version">v3.0 beta 2</string>
+    <string name="splash_version">v3.1 Beta 2</string>
 
     <!-- Service & Accessibility -->
     <string name="service_notification_channel_name">Pixel Qs Service</string>
@@ -48,7 +48,12 @@
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
     <string name="settings_back_cd">Back</string>
-    <string name="settings_new_badge">NEW v3.0</string>
+    <string name="settings_version_fmt">Version %1$s</string>
+    <string name="settings_dimensions_title">Dimensions / Height</string>
+    <string name="settings_dimensions_desc">Adjust quick tiles and brightness slider height independently</string>
+    <string name="settings_tile_height_label">Tiles &amp; Pills height</string>
+    <string name="settings_brightness_height_label">Brightness bar height</string>
+    <string name="settings_dimensions_reset">Reset default</string>
     <string name="settings_dynamic_wp_title">Automatic Dynamic Color (Wallpaper)</string>
     <string name="settings_dynamic_wp_desc">Extracts the dominant color (64×64px) when wallpaper changes</string>
     <string name="settings_block_shade_title">Block original system shade</string>
@@ -175,4 +180,6 @@
     <string name="msg_calc_missing">Calculator app not found</string>
     <string name="msg_torch_unavailable">Flashlight unavailable on this device</string>
     <string name="msg_torch_error">Could not toggle flashlight</string>
+    <string name="msg_bt_perm_needed">Grant Bluetooth permission in app settings</string>
+    <string name="msg_bt_fallback_settings">System restricted direct toggle — opened Bluetooth settings</string>
 </resources>

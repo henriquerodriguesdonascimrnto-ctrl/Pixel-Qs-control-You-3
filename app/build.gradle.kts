@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.pixelqscontrol.vqmktr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 31
+    versionName = "3.1 Beta 2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

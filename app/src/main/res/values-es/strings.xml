@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">Centro en 2 etapas • Material 3 Expressive</string>
-    <string name="splash_version">v3.0 beta 2</string>
+    <string name="splash_version">v3.1 Beta 2</string>
 
     <!-- Servicio y Accesibilidad -->
     <string name="service_notification_channel_name">Servicio Pixel Qs</string>
@@ -48,7 +48,12 @@
     <!-- Ajustes -->
     <string name="settings_title">Ajustes</string>
     <string name="settings_back_cd">Volver</string>
-    <string name="settings_new_badge">NUEVO v3.0</string>
+    <string name="settings_version_fmt">Versión %1$s</string>
+    <string name="settings_dimensions_title">Ajuste de Dimensiones / Altura</string>
+    <string name="settings_dimensions_desc">Ajusta por separado la altura de los accesos y la barra de brillo</string>
+    <string name="settings_tile_height_label">Altura de Accesos (Tiles / Píldoras)</string>
+    <string name="settings_brightness_height_label">Altura de la Barra de Brillo</string>
+    <string name="settings_dimensions_reset">Restaurar estándar</string>
     <string name="settings_dynamic_wp_title">Color Dinámico Automático (Fondo)</string>
     <string name="settings_dynamic_wp_desc">Extrae el color dominante (64×64px) al cambiar el fondo</string>
     <string name="settings_block_shade_title">Bloquear centro original del sistema</string>
@@ -175,4 +180,6 @@
     <string name="msg_calc_missing">Calculadora no encontrada</string>
     <string name="msg_torch_unavailable">Linterna no disponible en este dispositivo</string>
     <string name="msg_torch_error">No se pudo cambiar la linterna</string>
+    <string name="msg_bt_perm_needed">Concede el permiso de Bluetooth en los ajustes de la app</string>
+    <string name="msg_bt_fallback_settings">El sistema restringió el cambio directo — abriendo ajustes de Bluetooth</string>
 </resources>

@@ -68,6 +68,8 @@ class AppPreferences private constructor(context: Context) {
             appLanguage = AppLanguage.entries[langOrdinal],
             triggerPosition = TriggerPosition.entries[triggerOrdinal],
             triggerHeightDp = prefs.getInt(KEY_TRIGGER_HEIGHT_DP, 40).coerceIn(24, 64),
+            tileHeightDp = prefs.getInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP).coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP),
+            brightnessHeightDp = prefs.getInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP).coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP),
             showTriggerGuide = prefs.getBoolean(KEY_SHOW_TRIGGER_GUIDE, false),
             serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false),
             themeMode = ThemeMode.entries[themeOrdinal],
@@ -166,6 +168,37 @@ class AppPreferences private constructor(context: Context) {
         )
     }
 
+    fun setTileHeightDp(heightDp: Int) {
+        val clamped = heightDp.coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP)
+        updateAsync(
+            transform = { it.copy(tileHeightDp = clamped) },
+            persist = { putInt(KEY_TILE_HEIGHT_DP, clamped) }
+        )
+    }
+
+    fun setBrightnessHeightDp(heightDp: Int) {
+        val clamped = heightDp.coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP)
+        updateAsync(
+            transform = { it.copy(brightnessHeightDp = clamped) },
+            persist = { putInt(KEY_BRIGHTNESS_HEIGHT_DP, clamped) }
+        )
+    }
+
+    fun resetDimensions() {
+        updateAsync(
+            transform = {
+                it.copy(
+                    tileHeightDp = DEFAULT_TILE_HEIGHT_DP,
+                    brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP
+                )
+            },
+            persist = {
+                putInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP)
+                putInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP)
+            }
+        )
+    }
+
     fun setShowTriggerGuide(enabled: Boolean) {
         updateAsync(
             transform = { it.copy(showTriggerGuide = enabled) },
@@ -221,12 +254,22 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_TRIGGER_POSITION = "trigger_position"
         private const val KEY_TRIGGER_HEIGHT_DP = "trigger_height_dp_v3"
+        private const val KEY_TILE_HEIGHT_DP = "tile_height_dp_v31"
+        private const val KEY_BRIGHTNESS_HEIGHT_DP = "brightness_height_dp_v31"
         private const val KEY_SHOW_TRIGGER_GUIDE = "show_trigger_guide"
         private const val KEY_SERVICE_ENABLED = "service_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LAST_WALLPAPER_HEX = "last_wallpaper_hex"
         private const val KEY_LAST_COLOR_UPDATE = "last_color_update_ms"
         private const val KEY_TILE_LAYOUT = "tile_layout_v3_4x4"
+
+        const val DEFAULT_TILE_HEIGHT_DP = 64
+        const val MIN_TILE_HEIGHT_DP = 48
+        const val MAX_TILE_HEIGHT_DP = 84
+
+        const val DEFAULT_BRIGHTNESS_HEIGHT_DP = 48
+        const val MIN_BRIGHTNESS_HEIGHT_DP = 36
+        const val MAX_BRIGHTNESS_HEIGHT_DP = 68
 
         @Volatile
         private var instance: AppPreferences? = null

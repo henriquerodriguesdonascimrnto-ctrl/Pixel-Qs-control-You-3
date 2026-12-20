@@ -1,7 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -167,6 +169,20 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (!granted) {
+                    viewModel.postBanner(R.string.msg_bt_perm_needed)
+                }
+            }
+
+            val requestBluetoothPermission: () -> Unit = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                }
+            }
+
             CompositionLocalProvider(LocalContext provides localizedContext) {
                 key(prefs.appLanguage) {
                     PixelQsTheme(
@@ -262,6 +278,15 @@ class MainActivity : ComponentActivity() {
                                                 onToggleShowTriggerGuide = {
                                                     viewModel.setShowTriggerGuide(it)
                                                 },
+                                                onChangeTileHeight = {
+                                                    viewModel.setTileHeightDp(it)
+                                                },
+                                                onChangeBrightnessHeight = {
+                                                    viewModel.setBrightnessHeightDp(it)
+                                                },
+                                                onResetDimensions = {
+                                                    viewModel.resetDimensions()
+                                                },
                                                 onRefreshWallpaperNow = {
                                                     viewModel.extractWallpaperColors(showToast = true)
                                                 },
@@ -294,6 +319,10 @@ class MainActivity : ComponentActivity() {
                                     tileLayout = prefs.tileLayout,
                                     controller = viewModel.controller,
                                     initialStage = 1,
+                                    isPanelVisible = showInAppPanel,
+                                    tileHeightDp = prefs.tileHeightDp,
+                                    brightnessHeightDp = prefs.brightnessHeightDp,
+                                    onRequestBluetoothPermission = requestBluetoothPermission,
                                     onUpdateTileLayout = { updated ->
                                         viewModel.updateTileLayout(updated)
                                     },
@@ -323,7 +352,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.0 beta 2"
+                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.1 Beta 2"
                             AnimatedVisibility(
                                 visible = showSplash,
                                 enter = fadeIn(snap()),

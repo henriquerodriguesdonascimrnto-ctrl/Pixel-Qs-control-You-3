@@ -31,34 +31,53 @@ class PixelAccessibilityService : AccessibilityService() {
         val serviceActive = prefs.serviceEnabled || ControlCenterService.isRunning.value
         if (!serviceActive || !prefs.blockSystemShade) return
 
+        // Never intercept on lock screen or while the screen is off (prevents lock-screen loops)
+        if (ControlCenterService.isKeyguardLockedOrScreenOff(this)) return
+
+        // Never re-open while closing or inside the post-close debounce cooldown
+        if (ControlCenterService.isClosing || ControlCenterService.isInCloseCooldown()) return
+
         val pkg = event.packageName?.toString() ?: return
         if (pkg != SYSTEM_UI_PACKAGE) return
 
-        val type = event.eventType
-        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            type != AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        ) return
+        // Only react to actual window state transitions (TYPE_WINDOWS_CHANGED fires on every clock/icon tick)
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
         val className = event.className?.toString().orEmpty().lowercase()
         val eventText = event.text.joinToString(" ").lowercase()
         val descText = event.contentDescription?.toString().orEmpty().lowercase()
         val combined = "$className $eventText $descText"
 
-        // Ignore unrelated SystemUI overlays such as volume slider
-        if (combined.contains("volume")) return
+        // Ignore unrelated SystemUI windows (volume, lock screen, power menu, dialogs, nav bar, screenshot)
+        if (combined.contains("volume") ||
+            combined.contains("keyguard") ||
+            combined.contains("bouncer") ||
+            combined.contains("lockscreen") ||
+            combined.contains("powerdialog") ||
+            combined.contains("globalactions") ||
+            combined.contains("screenshot") ||
+            combined.contains("navigationbar") ||
+            combined.contains("toast") ||
+            combined.contains("pip") ||
+            combined.contains("inputmethod") ||
+            combined.contains("biometric")
+        ) return
 
-        val looksLikeShade = className.contains("shade") ||
-            className.contains("statusbar") ||
-            className.contains("notification") ||
-            className.contains("panel") ||
-            className.contains("quicksettings") ||
+        val inTriggerGuard = ControlCenterService.isWithinTriggerGuardWindow()
+        val looksLikeShade = className.contains("notificationshade") ||
+            className.contains("notification_shade") ||
             className.contains("qspanel") ||
-            eventText.contains("notification") ||
-            eventText.contains("notifica") ||
+            className.contains("quicksettings") ||
+            className.contains("notificationpanel") ||
+            className.contains("statusbarwindow") ||
+            (className.contains("shade") && !className.contains("scrim")) ||
+            (inTriggerGuard && (className.contains("panel") || className.contains("statusbar"))) ||
+            eventText.contains("notification shade") ||
             eventText.contains("quick settings") ||
             eventText.contains("configurações rápidas") ||
             eventText.contains("ajustes rápidos") ||
-            (className.isEmpty() && ControlCenterService.isWithinTriggerGuardWindow())
+            descText.contains("notification shade") ||
+            descText.contains("quick settings")
 
         if (!looksLikeShade) return
 

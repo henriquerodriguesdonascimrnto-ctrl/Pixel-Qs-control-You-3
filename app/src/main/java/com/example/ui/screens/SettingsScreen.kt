@@ -35,12 +35,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -69,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppLanguage
+import com.example.data.AppPreferences
 import com.example.data.AppPrefsSnapshot
 import com.example.data.LocaleHelper
 import com.example.data.ThemeMode
@@ -93,6 +98,9 @@ fun SettingsScreen(
     onChangeTriggerPosition: (TriggerPosition) -> Unit,
     onChangeTriggerHeight: (Int) -> Unit,
     onToggleShowTriggerGuide: (Boolean) -> Unit,
+    onChangeTileHeight: (Int) -> Unit,
+    onChangeBrightnessHeight: (Int) -> Unit,
+    onResetDimensions: () -> Unit,
     onRefreshWallpaperNow: () -> Unit,
     onPickWallpaperImage: () -> Unit,
     usingAccessibilityOverlay: Boolean = false,
@@ -108,8 +116,8 @@ fun SettingsScreen(
     }
     val detectedLang = remember { LocaleHelper.detectedSystemLanguageLabel() }
 
-    // Soft M3 Expressive gradient reserved ONLY for the 3 newly added v3.0 beta 2 Settings cards
-    val v3HighlightBrush = Brush.linearGradient(
+    // Soft M3 Expressive gradient reserved EXCLUSIVELY for the new v3.1 Beta 2 Dimensions/Height card
+    val dimensionsHighlightBrush = Brush.linearGradient(
         colors = listOf(tokens.surfaceCard, tokens.secondaryContainer)
     )
 
@@ -235,16 +243,14 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // NEW v3.0 card #1: Block original system shade (soft gradient highlight)
+            // Block original system shade (clean solid card)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(v3HighlightBrush)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .background(tokens.surfaceCard)
+                    .padding(16.dp)
             ) {
-                NewFeatureBadge()
                 SettingsSwitchRow(
                     icon = Icons.Rounded.Block,
                     title = stringResource(R.string.settings_block_shade_title),
@@ -257,50 +263,46 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // NEW v3.0 card #2: Language selector (soft gradient highlight)
+            // Language selector (clean solid card)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(v3HighlightBrush)
+                    .background(tokens.surfaceCard)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(tokens.tileActive),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Language,
-                                contentDescription = null,
-                                tint = tokens.onTileActive,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.settings_language_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.textPrimary
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_language_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.tileActive),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Language,
+                            contentDescription = null,
+                            tint = tokens.onTileActive,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                    NewFeatureBadge()
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.settings_language_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_language_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
                 }
 
                 FlowRow(
@@ -582,16 +584,14 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // NEW v3.0 card #3: Manual Deep Black (AMOLED) right below Solid appearance (soft gradient highlight)
+            // Manual Deep Black (AMOLED) right below Solid appearance (clean solid card)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(v3HighlightBrush)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .background(tokens.surfaceCard)
+                    .padding(16.dp)
             ) {
-                NewFeatureBadge()
                 SettingsSwitchRow(
                     icon = Icons.Rounded.Contrast,
                     title = stringResource(R.string.settings_amoled_title),
@@ -601,6 +601,18 @@ fun SettingsScreen(
                     testTag = "switch_amoled_deep_black"
                 )
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // NEW v3.1 Beta 2 exclusive highlighted card: Dimensions / Height customization
+            DimensionsCustomizationCard(
+                tileHeightDp = prefs.tileHeightDp,
+                brightnessHeightDp = prefs.brightnessHeightDp,
+                highlightBrush = dimensionsHighlightBrush,
+                onChangeTileHeight = onChangeTileHeight,
+                onChangeBrightnessHeight = onChangeBrightnessHeight,
+                onResetDimensions = onResetDimensions
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -647,25 +659,326 @@ fun SettingsScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Discreet version footer showing exact package version ("Versão v3.1 Beta 2")
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(tokens.surfaceCard)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_version_fmt,
+                            stringResource(R.string.splash_version)
+                        ),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.textSecondary
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(28.dp))
         }
     }
 }
 
 @Composable
-private fun NewFeatureBadge() {
+private fun DimensionsCustomizationCard(
+    tileHeightDp: Int,
+    brightnessHeightDp: Int,
+    highlightBrush: Brush,
+    onChangeTileHeight: (Int) -> Unit,
+    onChangeBrightnessHeight: (Int) -> Unit,
+    onResetDimensions: () -> Unit
+) {
     val tokens = PixelQsThemeTokens.current
-    Box(
+    val safeTileH = tileHeightDp.coerceIn(AppPreferences.MIN_TILE_HEIGHT_DP, AppPreferences.MAX_TILE_HEIGHT_DP)
+    val safeBrightH = brightnessHeightDp.coerceIn(
+        AppPreferences.MIN_BRIGHTNESS_HEIGHT_DP,
+        AppPreferences.MAX_BRIGHTNESS_HEIGHT_DP
+    )
+    val isDefault = safeTileH == AppPreferences.DEFAULT_TILE_HEIGHT_DP &&
+        safeBrightH == AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP
+
+    val tileCorner = (safeTileH * 0.34f).coerceIn(16f, 26f).dp
+    val brightnessOuterCorner = (safeBrightH * 0.33f).dp
+
+    Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(tokens.accentPrimary)
-            .padding(horizontal = 9.dp, vertical = 3.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(highlightBrush)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = stringResource(R.string.settings_new_badge),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = tokens.onAccentPrimary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.tileActive),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = tokens.onTileActive,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_dimensions_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.settings_dimensions_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+            }
+        }
+
+        // Slider 1: Tiles & Pills Height (48dp - 84dp, default 64dp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_tile_height_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tokens.tileActive)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "${safeTileH}dp",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.onTileActive
+                    )
+                }
+            }
+            Slider(
+                value = safeTileH.toFloat(),
+                onValueChange = { onChangeTileHeight(it.roundToInt()) },
+                valueRange = AppPreferences.MIN_TILE_HEIGHT_DP.toFloat()..AppPreferences.MAX_TILE_HEIGHT_DP.toFloat(),
+                steps = AppPreferences.MAX_TILE_HEIGHT_DP - AppPreferences.MIN_TILE_HEIGHT_DP - 1,
+                colors = SliderDefaults.colors(
+                    thumbColor = tokens.accentPrimary,
+                    activeTrackColor = tokens.accentPrimary,
+                    inactiveTrackColor = tokens.tileInactive
+                ),
+                modifier = Modifier.testTag("slider_tile_height")
+            )
+        }
+
+        // Slider 2: Brightness Bar Height (36dp - 68dp, default 48dp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_brightness_height_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tokens.tileActive)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "${safeBrightH}dp",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.onTileActive
+                    )
+                }
+            }
+            Slider(
+                value = safeBrightH.toFloat(),
+                onValueChange = { onChangeBrightnessHeight(it.roundToInt()) },
+                valueRange = AppPreferences.MIN_BRIGHTNESS_HEIGHT_DP.toFloat()..AppPreferences.MAX_BRIGHTNESS_HEIGHT_DP.toFloat(),
+                steps = AppPreferences.MAX_BRIGHTNESS_HEIGHT_DP - AppPreferences.MIN_BRIGHTNESS_HEIGHT_DP - 1,
+                colors = SliderDefaults.colors(
+                    thumbColor = tokens.accentPrimary,
+                    activeTrackColor = tokens.accentPrimary,
+                    inactiveTrackColor = tokens.tileInactive
+                ),
+                modifier = Modifier.testTag("slider_brightness_height")
+            )
+        }
+
+        // Live solid miniature preview
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(tokens.panelBackground)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(2f)
+                        .height(safeTileH.dp)
+                        .clip(RoundedCornerShape(tileCorner))
+                        .background(tokens.tileActive)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wifi,
+                            contentDescription = null,
+                            tint = tokens.onTileActive,
+                            modifier = Modifier.size((safeTileH * 0.34f).coerceIn(20f, 26f).dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.tile_wifi),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = tokens.onTileActive,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${safeTileH}dp",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.onTileActive,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(safeTileH.dp)
+                        .clip(RoundedCornerShape((safeTileH / 2f).coerceAtLeast(24f).dp))
+                        .background(tokens.tileInactive),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Contrast,
+                        contentDescription = null,
+                        tint = tokens.onTileInactive,
+                        modifier = Modifier.size((safeTileH * 0.34f).coerceIn(20f, 26f).dp)
+                    )
+                }
+            }
+
+            // Live brightness slider preview
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(safeBrightH.dp)
+                    .clip(RoundedCornerShape(brightnessOuterCorner))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .height(safeBrightH.dp)
+                            .clip(
+                                RoundedCornerShape(
+                                    topStart = brightnessOuterCorner,
+                                    bottomStart = brightnessOuterCorner,
+                                    topEnd = 4.dp,
+                                    bottomEnd = 4.dp
+                                )
+                            )
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height((safeBrightH - 4).coerceAtLeast(24).dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .height(safeBrightH.dp)
+                            .clip(
+                                RoundedCornerShape(
+                                    topStart = 4.dp,
+                                    bottomStart = 4.dp,
+                                    topEnd = brightnessOuterCorner,
+                                    bottomEnd = brightnessOuterCorner
+                                )
+                            )
+                            .background(tokens.sliderInactive)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.BrightnessMedium,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = (safeBrightH * 0.28f).coerceIn(10f, 16f).dp)
+                        .size((safeBrightH * 0.45f).coerceIn(18f, 26f).dp)
+                )
+            }
+        }
+
+        // Reset button
+        OutlinedButton(
+            onClick = onResetDimensions,
+            enabled = !isDefault,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier
+                .align(Alignment.End)
+                .heightIn(min = 48.dp)
+                .testTag("reset_dimensions_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.RestartAlt,
+                contentDescription = null,
+                tint = if (isDefault) tokens.textSecondary else tokens.textPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.settings_dimensions_reset),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isDefault) tokens.textSecondary else tokens.textPrimary
+            )
+        }
     }
 }
 

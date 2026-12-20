@@ -121,6 +121,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class ResolvedTileSpec(
     val title: String,
@@ -211,6 +212,10 @@ fun ControlCenterOverlayHost(
     controller: SystemController,
     initialStage: Int = 1,
     externalDragPx: Float = 0f,
+    isPanelVisible: Boolean = true,
+    tileHeightDp: Int = 64,
+    brightnessHeightDp: Int = 48,
+    onRequestBluetoothPermission: (() -> Unit)? = null,
     onUpdateTileLayout: (List<TilePlacement>) -> Unit,
     onResetTileLayout: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -238,11 +243,21 @@ fun ControlCenterOverlayHost(
     val stage2ScrollState = rememberScrollState()
 
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(15_000L)
+    // Pause background ticker completely when pre-loaded overlay is hidden (View.GONE)
+    LaunchedEffect(isPanelVisible) {
+        if (isPanelVisible) {
+            stage = initialStage.coerceIn(1, 2)
+            isClosing = false
+            editMode = false
+            editingTile = null
+            showPowerCard = false
+            dragOffsetY.snapTo(0f)
             nowMillis = System.currentTimeMillis()
-            controller.refreshStatus()
+            while (true) {
+                delay(15_000L)
+                nowMillis = System.currentTimeMillis()
+                controller.refreshStatus()
+            }
         }
     }
 
@@ -535,6 +550,8 @@ fun ControlCenterOverlayHost(
                         listState = notificationsListState,
                         nestedScrollConnection = notificationsNestedScroll,
                         gesturesEnabled = gesturesEnabled,
+                        tileHeightDp = tileHeightDp,
+                        onRequestBluetoothPermission = onRequestBluetoothPermission,
                         onVerticalDragDelta = ::applyPanelDrag,
                         onVerticalDragEnd = ::settleDrag,
                         controller = controller,
@@ -555,6 +572,9 @@ fun ControlCenterOverlayHost(
                         scrollState = stage2ScrollState,
                         nestedScrollConnection = stage2NestedScroll,
                         gesturesEnabled = gesturesEnabled,
+                        tileHeightDp = tileHeightDp,
+                        brightnessHeightDp = brightnessHeightDp,
+                        onRequestBluetoothPermission = onRequestBluetoothPermission,
                         onVerticalDragDelta = ::applyPanelDrag,
                         onVerticalDragEnd = ::settleDrag,
                         controller = controller,
@@ -794,6 +814,8 @@ private fun StageOneContent(
     listState: LazyListState,
     nestedScrollConnection: NestedScrollConnection,
     gesturesEnabled: Boolean,
+    tileHeightDp: Int,
+    onRequestBluetoothPermission: (() -> Unit)?,
     onVerticalDragDelta: (Float) -> Unit,
     onVerticalDragEnd: (Float) -> Unit,
     controller: SystemController,
@@ -806,6 +828,7 @@ private fun StageOneContent(
     val tokens = PixelQsThemeTokens.current
     val context = LocalContext.current
     val showEmptyCard = !hasListenerAccess || notifications.isEmpty()
+    val pillHeight = (tileHeightDp * 0.85f).roundToInt().coerceIn(48, 72).dp
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Header + 4 quick pills + gaps: vertical drag works anywhere (even starting on pills!)
@@ -856,6 +879,7 @@ private fun StageOneContent(
                     active = systemStatus.wifiEnabled,
                     onClick = { controller.openWifiPanel() },
                     onLongClick = { controller.openWifiPanel() },
+                    height = pillHeight,
                     modifier = Modifier.weight(1f),
                     testTag = "stage1_wifi_pill"
                 )
@@ -863,8 +887,19 @@ private fun StageOneContent(
                     label = stringResource(R.string.tile_bluetooth),
                     icon = if (systemStatus.bluetoothEnabled) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
                     active = systemStatus.bluetoothEnabled,
-                    onClick = { controller.openBluetoothSettings() },
+                    onClick = {
+                        controller.toggleBluetooth(
+                            onNeedsPermission = {
+                                onFeedback(context.getString(R.string.msg_bt_perm_needed))
+                                onRequestBluetoothPermission?.invoke()
+                            },
+                            onFallbackSettings = {
+                                onFeedback(context.getString(R.string.msg_bt_fallback_settings))
+                            }
+                        )
+                    },
                     onLongClick = { controller.openBluetoothSettings() },
+                    height = pillHeight,
                     modifier = Modifier.weight(1f),
                     testTag = "stage1_bt_pill"
                 )
@@ -883,6 +918,7 @@ private fun StageOneContent(
                         if (!ok) onFeedback(context.getString(R.string.msg_grant_dnd))
                     },
                     onLongClick = { PermissionHelper.openDndPolicySettings(context) },
+                    height = pillHeight,
                     modifier = Modifier.weight(1f),
                     testTag = "stage1_dnd_pill"
                 )
@@ -894,6 +930,7 @@ private fun StageOneContent(
                         val errRes = controller.toggleFlashlight()
                         if (errRes != null) onFeedback(context.getString(errRes))
                     },
+                    height = pillHeight,
                     modifier = Modifier.weight(1f),
                     testTag = "stage1_flash_pill"
                 )
@@ -950,6 +987,9 @@ private fun StageTwoContent(
     scrollState: androidx.compose.foundation.ScrollState,
     nestedScrollConnection: NestedScrollConnection,
     gesturesEnabled: Boolean,
+    tileHeightDp: Int,
+    brightnessHeightDp: Int,
+    onRequestBluetoothPermission: (() -> Unit)?,
     onVerticalDragDelta: (Float) -> Unit,
     onVerticalDragEnd: (Float) -> Unit,
     controller: SystemController,
@@ -1014,7 +1054,8 @@ private fun StageTwoContent(
             value = systemStatus.brightness,
             onValueChange = { value -> controller.setBrightness(value) },
             canWriteSettings = canWriteSettings,
-            onRequestWriteSettings = onRequestWriteSettings
+            onRequestWriteSettings = onRequestWriteSettings,
+            barHeightDp = brightnessHeightDp
         )
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -1069,7 +1110,8 @@ private fun StageTwoContent(
                                     controller = controller,
                                     context = context,
                                     onFeedback = onFeedback,
-                                    onScreenshotClick = onScreenshotClick
+                                    onScreenshotClick = onScreenshotClick,
+                                    onRequestBluetoothPermission = onRequestBluetoothPermission
                                 )
                                 val weightVal = if (placement.isLarge) 2f else 1f
                                 val clickHandler = {
@@ -1085,7 +1127,7 @@ private fun StageTwoContent(
                                         active = spec.active,
                                         onClick = clickHandler,
                                         onLongClick = longClickHandler,
-                                        height = 68.dp,
+                                        height = tileHeightDp.dp,
                                         editMode = editMode,
                                         modifier = Modifier.weight(weightVal),
                                         testTag = "tile_${placement.id.name.lowercase()}"
@@ -1097,7 +1139,7 @@ private fun StageTwoContent(
                                         active = spec.active,
                                         onClick = clickHandler,
                                         onLongClick = longClickHandler,
-                                        height = 68.dp,
+                                        height = tileHeightDp.dp,
                                         editMode = editMode,
                                         modifier = Modifier.weight(weightVal),
                                         testTag = "tile_${placement.id.name.lowercase()}"
@@ -1223,7 +1265,8 @@ private fun resolveTileSpec(
     controller: SystemController,
     context: Context,
     onFeedback: (String) -> Unit,
-    onScreenshotClick: () -> Unit
+    onScreenshotClick: () -> Unit,
+    onRequestBluetoothPermission: (() -> Unit)?
 ): ResolvedTileSpec = when (id) {
     TileId.WIFI -> ResolvedTileSpec(
         title = context.getString(R.string.tile_wifi),
@@ -1238,7 +1281,17 @@ private fun resolveTileSpec(
         subtitle = context.getString(if (systemStatus.bluetoothEnabled) R.string.state_on else R.string.state_off),
         icon = if (systemStatus.bluetoothEnabled) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
         active = systemStatus.bluetoothEnabled,
-        onClick = { controller.openBluetoothSettings() },
+        onClick = {
+            controller.toggleBluetooth(
+                onNeedsPermission = {
+                    onFeedback(context.getString(R.string.msg_bt_perm_needed))
+                    onRequestBluetoothPermission?.invoke()
+                },
+                onFallbackSettings = {
+                    onFeedback(context.getString(R.string.msg_bt_fallback_settings))
+                }
+            )
+        },
         onLongClick = { controller.openBluetoothSettings() }
     )
     TileId.FLASHLIGHT -> ResolvedTileSpec(

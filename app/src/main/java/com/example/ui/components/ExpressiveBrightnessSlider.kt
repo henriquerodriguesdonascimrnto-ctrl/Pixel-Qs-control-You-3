@@ -45,13 +45,23 @@ fun ExpressiveBrightnessSlider(
     onValueChange: (Float) -> Unit,
     canWriteSettings: Boolean,
     onRequestWriteSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    barHeightDp: Int = 48
 ) {
     val tokens = PixelQsThemeTokens.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     val interactionSource = remember { MutableInteractionSource() }
     val clamped = value.coerceIn(0.02f, 1f)
+
+    val safeHeight = barHeightDp.coerceIn(36, 68)
+    val barHeight = safeHeight.dp
+    val outerCorner = (safeHeight * 0.33f).dp
+    val iconSize = (safeHeight * 0.45f).coerceIn(18f, 26f).dp
+    val containerHeight = (safeHeight + 10).dp
+    val sliderHeight = (safeHeight + 8).dp
+    val thumbOuterHeight = (safeHeight + 6).dp
+    val thumbInnerHeight = (safeHeight + 4).dp
 
     val brightnessIcon = when {
         clamped < 0.35f -> Icons.Rounded.BrightnessLow
@@ -62,7 +72,7 @@ fun ExpressiveBrightnessSlider(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp),
+            .height(containerHeight),
         contentAlignment = Alignment.Center
     ) {
         Slider(
@@ -77,20 +87,20 @@ fun ExpressiveBrightnessSlider(
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .height(sliderHeight)
                 .testTag("brightness_slider"),
             thumb = {
                 Box(
                     modifier = Modifier
                         .width(12.dp)
-                        .height(54.dp)
+                        .height(thumbOuterHeight)
                         .background(tokens.panelBackground),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
                             .width(4.dp)
-                            .height(52.dp)
+                            .height(thumbInnerHeight)
                             .clip(RoundedCornerShape(2.dp))
                             .background(primaryColor)
                     )
@@ -104,20 +114,20 @@ fun ExpressiveBrightnessSlider(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .height(barHeight)
+                        .clip(RoundedCornerShape(outerCorner))
                         .background(tokens.panelBackground)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        // Left filled portion in solid primary color (16.dp outer, 4.dp inner)
+                        // Left filled portion in solid primary color (proportional outer, 4.dp inner)
                         Box(
                             modifier = Modifier
                                 .weight(fraction)
-                                .height(48.dp)
+                                .height(barHeight)
                                 .clip(
                                     RoundedCornerShape(
-                                        topStart = 16.dp,
-                                        bottomStart = 16.dp,
+                                        topStart = outerCorner,
+                                        bottomStart = outerCorner,
                                         topEnd = 4.dp,
                                         bottomEnd = 4.dp
                                     )
@@ -125,18 +135,18 @@ fun ExpressiveBrightnessSlider(
                                 .background(primaryColor)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        // Right unfilled track (4.dp inner, 16.dp outer)
+                        // Right unfilled track (4.dp inner, proportional outer)
                         val remaining = (1f - fraction).coerceAtLeast(0.04f)
                         Box(
                             modifier = Modifier
                                 .weight(remaining)
-                                .height(48.dp)
+                                .height(barHeight)
                                 .clip(
                                     RoundedCornerShape(
                                         topStart = 4.dp,
                                         bottomStart = 4.dp,
-                                        topEnd = 16.dp,
-                                        bottomEnd = 16.dp
+                                        topEnd = outerCorner,
+                                        bottomEnd = outerCorner
                                     )
                                 )
                                 .background(tokens.sliderInactive)
@@ -150,8 +160,8 @@ fun ExpressiveBrightnessSlider(
                         tint = onPrimaryColor,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = 14.dp)
-                            .size(22.dp)
+                            .padding(start = (safeHeight * 0.28f).coerceIn(10f, 16f).dp)
+                            .size(iconSize)
                             .let { mod ->
                                 if (!canWriteSettings) mod.clickable(onClick = onRequestWriteSettings)
                                 else mod

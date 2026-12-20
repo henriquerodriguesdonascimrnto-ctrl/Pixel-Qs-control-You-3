@@ -32,6 +32,8 @@ class PixelNotificationListener : NotificationListenerService() {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val iconCache = LruCache<String, Bitmap>(32)
     private val labelCache = HashMap<String, String>()
+    @Volatile
+    private var lastSignature: String = ""
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -71,19 +73,43 @@ class PixelNotificationListener : NotificationListenerService() {
                     ?.mapNotNull { sbn -> toItem(sbn) }
                     ?: emptyList()
             }.getOrDefault(emptyList())
-            _notifications.value = list
+            val sig = buildSignature(list)
+            if (sig != lastSignature) {
+                lastSignature = sig
+                _notifications.value = list
+            }
+        }
+    }
+
+    private fun buildSignature(items: List<NotificationItem>): String {
+        if (items.isEmpty()) return ""
+        return buildString(items.size * 48) {
+            for (item in items) {
+                append(item.key)
+                append('|')
+                append(item.postTime)
+                append('|')
+                append(item.title)
+                append('|')
+                append(item.text)
+                append(';')
+            }
         }
     }
 
     fun dismissNotification(key: String) {
-        _notifications.value = _notifications.value.filterNot { it.key == key }
+        val next = _notifications.value.filterNot { it.key == key }
+        lastSignature = buildSignature(next)
+        _notifications.value = next
         ioScope.launch {
             runCatching { cancelNotification(key) }
         }
     }
 
     fun clearAllNotifications() {
-        _notifications.value = _notifications.value.filterNot { it.isClearable }
+        val next = _notifications.value.filterNot { it.isClearable }
+        lastSignature = buildSignature(next)
+        _notifications.value = next
         ioScope.launch {
             runCatching { cancelAllNotifications() }
         }
