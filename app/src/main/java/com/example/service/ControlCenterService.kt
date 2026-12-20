@@ -18,6 +18,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
@@ -40,6 +42,7 @@ import com.example.R
 import com.example.data.AppPreferences
 import com.example.data.BatteryMonitor
 import com.example.data.ThemeMode
+import com.example.data.TriggerPosition
 import com.example.data.WallpaperColorExtractor
 import com.example.receiver.WallpaperChangeReceiver
 import com.example.system.SystemController
@@ -57,9 +60,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Persistent ForegroundService hosting:
- * 1. Invisible full-width top drag zone (default 36.dp, user-configurable)
- * 2. 100% solid Jetpack Compose 2-stage Pixel QS Control Center overlay
- * 3. Dynamic wallpaper & battery change receivers respecting the 20% pause rule
+ * 1. Configurable invisible top trigger bar (FULL / LEFT_HALF / RIGHT_HALF, 28–56dp)
+ * 2. 100% solid Jetpack Compose 2-stage Pixel QS Control Center overlay with FULLSCREEN
+ *    status bar hiding (preventing duplicate clocks/icons) and FLAG_LAYOUT_NO_LIMITS.
+ * 3. Dynamic wallpaper & battery change receivers respecting the <=20% AMOLED & pause rule.
  */
 class ControlCenterService : Service() {
 
@@ -211,7 +215,7 @@ class ControlCenterService : Service() {
     private fun observePreferences() {
         serviceScope.launch {
             prefs.state.collect { snap ->
-                updateHandleHeight(snap.gestureHeightDp)
+                updateHandleLayout(snap.gestureHeightDp, snap.triggerPosition)
             }
         }
     }
@@ -221,6 +225,18 @@ class ControlCenterService : Service() {
         dp.toFloat(),
         resources.displayMetrics
     ).toInt()
+
+    private fun computeHandleWidthAndGravity(position: TriggerPosition): Pair<Int, Int> {
+        val screenWidth = resources.displayMetrics.widthPixels
+        return when (position) {
+            TriggerPosition.FULL ->
+                WindowManager.LayoutParams.MATCH_PARENT to (Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            TriggerPosition.LEFT_HALF ->
+                (screenWidth / 2) to (Gravity.TOP or Gravity.START)
+            TriggerPosition.RIGHT_HALF ->
+                (screenWidth / 2) to (Gravity.TOP or Gravity.END)
+        }
+    }
 
     private fun setupTopGestureHandle() {
         if (!Settings.canDrawOverlays(this)) return
@@ -251,7 +267,7 @@ class ControlCenterService : Service() {
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (opened) {
-                            dragDeltaPx.value = -1f // Signal release to snap
+                            dragDeltaPx.value = -1f
                         }
                         opened = false
                         true
@@ -261,9 +277,12 @@ class ControlCenterService : Service() {
             }
         }
 
+        val snap = prefs.state.value
+        val (widthPx, gravity) = computeHandleWidthAndGravity(snap.triggerPosition)
+
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            dpToPx(prefs.state.value.gestureHeightDp),
+            widthPx,
+            dpToPx(snap.gestureHeightDp),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
@@ -274,7 +293,7 @@ class ControlCenterService : Service() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            this.gravity = gravity
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -288,12 +307,15 @@ class ControlCenterService : Service() {
         }
     }
 
-    private fun updateHandleHeight(heightDp: Int) {
+    private fun updateHandleLayout(heightDp: Int, position: TriggerPosition) {
         val v = handleView ?: return
         val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
-        val target = dpToPx(heightDp)
-        if (lp.height != target) {
-            lp.height = target
+        val targetHeight = dpToPx(heightDp)
+        val (targetWidth, targetGravity) = computeHandleWidthAndGravity(position)
+        if (lp.height != targetHeight || lp.width != targetWidth || lp.gravity != targetGravity) {
+            lp.height = targetHeight
+            lp.width = targetWidth
+            lp.gravity = targetGravity
             try {
                 windowManager.updateViewLayout(v, lp)
             } catch (_: Exception) {
@@ -309,6 +331,30 @@ class ControlCenterService : Service() {
             }
         }
         handleView = null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyFullscreenImmersive(view: View) {
+        view.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.windowInsetsController?.apply {
+                        systemBarsBehavior =
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        hide(WindowInsets.Type.statusBars())
+                    }
+                }
+                override fun onViewDetachedFromWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                }
+            })
+        }
     }
 
     private fun showPanel() {
@@ -328,24 +374,38 @@ class ControlCenterService : Service() {
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
+            applyFullscreenImmersive(this)
             setContent {
                 val snap by prefs.state.collectAsState()
                 val sysStatus by systemController.status.collectAsState()
                 val notifications by PixelNotificationListener.notifications.collectAsState()
+                val battery by BatteryMonitor.batteryState.collectAsState()
                 val palette = ExpressiveColorDatabase.getById(snap.activePaletteId)
                 val dark = when (snap.themeMode) {
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
                     ThemeMode.LIGHT -> false
                     ThemeMode.DARK -> true
                 }
+                val amoledMode = snap.pauseAtLowBatteryEnabled && battery.isLowAndNotCharging
                 val dragOffset by dragDeltaPx.collectAsState()
 
-                PixelQsTheme(palette = palette, darkTheme = dark) {
+                PixelQsTheme(
+                    palette = palette,
+                    darkTheme = dark,
+                    amoledLowBatteryMode = amoledMode
+                ) {
                     ControlCenterOverlayHost(
                         systemStatus = sysStatus,
                         notifications = notifications,
+                        tileLayout = snap.tileLayout,
                         controller = systemController,
                         externalDragPx = dragOffset,
+                        onUpdateTileLayout = { updated ->
+                            prefs.setTileLayout(updated)
+                        },
+                        onResetTileLayout = {
+                            prefs.resetTileLayout()
+                        },
                         onOpenSettings = {
                             hidePanel()
                             val intent = Intent(this@ControlCenterService, MainActivity::class.java).apply {
@@ -353,6 +413,10 @@ class ControlCenterService : Service() {
                                 putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true)
                             }
                             startActivity(intent)
+                        },
+                        onNotificationClick = { item ->
+                            hidePanel()
+                            PixelNotificationListener.openNotification(this@ControlCenterService, item)
                         },
                         onDismissNotification = { key ->
                             PixelNotificationListener.instance?.dismissNotification(key)
@@ -375,15 +439,16 @@ class ControlCenterService : Service() {
             }
         }
 
+        @Suppress("DEPRECATION")
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
-                @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.OPAQUE
@@ -410,10 +475,15 @@ class ControlCenterService : Service() {
         removePanelView()
     }
 
+    @Suppress("DEPRECATION")
     private fun removePanelView() {
-        panelView?.let {
+        panelView?.let { v ->
             try {
-                windowManager.removeView(it)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    v.windowInsetsController?.show(WindowInsets.Type.statusBars())
+                }
+                v.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+                windowManager.removeView(v)
             } catch (_: Exception) {
             }
         }

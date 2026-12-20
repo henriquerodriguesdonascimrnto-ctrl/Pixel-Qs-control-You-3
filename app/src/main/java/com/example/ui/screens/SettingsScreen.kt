@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppPrefsSnapshot
 import com.example.data.ThemeMode
+import com.example.data.TriggerPosition
 import com.example.ui.theme.ExpressiveColorDatabase
 import com.example.ui.theme.ExpressivePalette
 import com.example.ui.theme.PixelQsThemeTokens
@@ -77,6 +78,7 @@ fun SettingsScreen(
     onChangeThemeMode: (ThemeMode) -> Unit,
     onSelectPalette: (String) -> Unit,
     onChangeGestureHeight: (Int) -> Unit,
+    onChangeTriggerPosition: (TriggerPosition) -> Unit,
     onRefreshWallpaperNow: () -> Unit,
     onPickWallpaperImage: () -> Unit,
     modifier: Modifier = Modifier
@@ -162,8 +164,8 @@ fun SettingsScreen(
                 )
                 SettingsSwitchRow(
                     icon = Icons.Rounded.BatterySaver,
-                    title = "Pausar atualização de cor em 20% de bateria",
-                    subtitle = "Mantém a paleta em cache quando ≤ 20% sem carregar",
+                    title = "Economia de bateria em ≤ 20%",
+                    subtitle = "Ativa fundo preto AMOLED (#000000), reduz animações e pausa a cor automática",
                     checked = prefs.pauseAtLowBatteryEnabled,
                     onCheckedChange = onTogglePauseAtLowBattery,
                     testTag = "switch_pause_low_battery"
@@ -241,7 +243,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Altura da área de gesto no topo",
+                        text = "Barra de gatilho no topo",
                         style = MaterialTheme.typography.titleMedium,
                         color = tokens.textPrimary
                     )
@@ -260,16 +262,50 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Aumente se quiser puxar a central com mais facilidade na barra de status.",
+                    text = "Escolha a posição e a altura (28dp a 56dp) da zona invisível de puxar a Central.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                // Trigger bar position selector: Largura total / Lado esquerdo 50% / Lado direito 50%
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(tokens.surfaceCardElevated)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TriggerPosition.entries.forEach { pos ->
+                        val selected = prefs.triggerPosition == pos
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) tokens.tileActive else tokens.surfaceCardElevated)
+                                .testTag("trigger_pos_${pos.name.lowercase()}")
+                                .clickable { onChangeTriggerPosition(pos) }
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = pos.shortLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) tokens.onTileActive else tokens.textSecondary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Slider(
                     value = prefs.gestureHeightDp.toFloat(),
                     onValueChange = { onChangeGestureHeight(it.roundToInt()) },
-                    valueRange = 24f..60f,
-                    steps = 35,
+                    valueRange = 28f..56f,
+                    steps = 27,
                     colors = SliderDefaults.colors(
                         thumbColor = tokens.accentPrimary,
                         activeTrackColor = tokens.accentPrimary,
@@ -277,20 +313,40 @@ fun SettingsScreen(
                     ),
                     modifier = Modifier.testTag("gesture_height_slider")
                 )
-                // Visual preview strip showing exact configured dp height
+                // Live preview strip showing exact configured position & dp height
+                val previewAlignment = when (prefs.triggerPosition) {
+                    TriggerPosition.FULL -> Alignment.Center
+                    TriggerPosition.LEFT_HALF -> Alignment.CenterStart
+                    TriggerPosition.RIGHT_HALF -> Alignment.CenterEnd
+                }
+                val previewFraction = when (prefs.triggerPosition) {
+                    TriggerPosition.FULL -> 1f
+                    TriggerPosition.LEFT_HALF, TriggerPosition.RIGHT_HALF -> 0.5f
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(prefs.gestureHeightDp.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(tokens.tileInactive),
-                    contentAlignment = Alignment.Center
+                        .background(tokens.surfaceCardElevated),
+                    contentAlignment = previewAlignment
                 ) {
-                    Text(
-                        text = "Prévia da zona invisível de toque (${prefs.gestureHeightDp}dp)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tokens.onTileInactive
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(previewFraction)
+                            .height(prefs.gestureHeightDp.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tokens.tileActive),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${prefs.triggerPosition.label} • ${prefs.gestureHeightDp}dp",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tokens.onTileActive,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 

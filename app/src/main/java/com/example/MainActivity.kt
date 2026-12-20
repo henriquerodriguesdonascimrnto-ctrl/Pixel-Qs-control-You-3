@@ -13,6 +13,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,11 +26,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -48,6 +50,7 @@ import com.example.service.PixelNotificationListener
 import com.example.system.PermissionHelper
 import com.example.ui.AppViewModel
 import com.example.ui.components.ControlCenterOverlayHost
+import com.example.ui.components.ExpressiveSplashScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ExpressiveColorDatabase
@@ -82,20 +85,37 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
+            val amoledLowBattery = prefs.pauseAtLowBatteryEnabled && battery.isLowAndNotCharging
 
+            var showSplash by remember { mutableStateOf(true) }
             var currentScreen by remember { mutableStateOf(AppScreen.HOME) }
             var showInAppPanel by remember { mutableStateOf(false) }
             val snackbarHostState = remember { SnackbarHostState() }
 
+            // Hide native status bar while in-app Control Center is open; restore on close
+            DisposableEffect(showInAppPanel) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                if (showInAppPanel) {
+                    controller.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+                onDispose {
+                    controller.show(WindowInsetsCompat.Type.statusBars())
+                }
+            }
+
             val openSettingsFlag by openSettingsRequest
             LaunchedEffect(openSettingsFlag) {
                 if (openSettingsFlag) {
+                    showSplash = false
                     currentScreen = AppScreen.SETTINGS
                     openSettingsRequest.value = false
                 }
             }
 
-            // Refresh permissions & hardware status whenever user returns from system settings
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -127,8 +147,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            PixelQsTheme(palette = palette, darkTheme = darkTheme) {
+            PixelQsTheme(
+                palette = palette,
+                darkTheme = darkTheme,
+                amoledLowBatteryMode = amoledLowBattery
+            ) {
                 val tokens = PixelQsThemeTokens.current
+                val reducedMotion = PixelQsThemeTokens.reducedMotion
 
                 Box(
                     modifier = Modifier
@@ -138,8 +163,12 @@ class MainActivity : ComponentActivity() {
                     AnimatedContent(
                         targetState = currentScreen,
                         transitionSpec = {
-                            fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
-                                fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                            if (reducedMotion) {
+                                fadeIn(snap()) togetherWith fadeOut(snap())
+                            } else {
+                                fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                                    fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                            }
                         },
                         label = "screen_nav"
                     ) { screen ->
@@ -197,6 +226,9 @@ class MainActivity : ComponentActivity() {
                                     onChangeGestureHeight = {
                                         viewModel.setGestureHeightDp(it)
                                     },
+                                    onChangeTriggerPosition = {
+                                        viewModel.setTriggerPosition(it)
+                                    },
                                     onRefreshWallpaperNow = {
                                         viewModel.extractWallpaperColors(
                                             ignoreBatteryRule = true,
@@ -209,17 +241,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Live in-app preview / interactive host of the exact same 2-stage Control Center
+                    // Live in-app Control Center preview with status bar auto-hide & clickable notifications
                     AnimatedVisibility(
                         visible = showInAppPanel,
-                        enter = slideInVertically(
+                        enter = if (reducedMotion) fadeIn(snap()) else slideInVertically(
                             initialOffsetY = { -it },
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioLowBouncy,
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         ) + fadeIn(),
-                        exit = slideOutVertically(
+                        exit = if (reducedMotion) fadeOut(snap()) else slideOutVertically(
                             targetOffsetY = { -it },
                             animationSpec = spring(stiffness = Spring.StiffnessMedium)
                         ) + fadeOut()
@@ -230,11 +262,22 @@ class MainActivity : ComponentActivity() {
                         ControlCenterOverlayHost(
                             systemStatus = systemStatus,
                             notifications = notifications,
+                            tileLayout = prefs.tileLayout,
                             controller = viewModel.controller,
                             initialStage = 1,
+                            onUpdateTileLayout = { updated ->
+                                viewModel.updateTileLayout(updated)
+                            },
+                            onResetTileLayout = {
+                                viewModel.resetTileLayout()
+                            },
                             onOpenSettings = {
                                 showInAppPanel = false
                                 currentScreen = AppScreen.SETTINGS
+                            },
+                            onNotificationClick = { item ->
+                                showInAppPanel = false
+                                PixelNotificationListener.openNotification(this@MainActivity, item)
                             },
                             onDismissNotification = { key ->
                                 PixelNotificationListener.instance?.dismissNotification(key)
@@ -249,6 +292,17 @@ class MainActivity : ComponentActivity() {
                                 showInAppPanel = false
                             }
                         )
+                    }
+
+                    // Fast ~820ms Material 3 Expressive Splash Screen with organic animated blobs
+                    AnimatedVisibility(
+                        visible = showSplash,
+                        enter = fadeIn(snap()),
+                        exit = fadeOut(
+                            animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow)
+                        )
+                    ) {
+                        ExpressiveSplashScreen(onFinished = { showSplash = false })
                     }
 
                     SnackbarHost(

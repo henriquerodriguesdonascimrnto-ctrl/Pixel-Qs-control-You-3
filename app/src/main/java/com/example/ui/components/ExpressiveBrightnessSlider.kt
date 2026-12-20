@@ -32,8 +32,11 @@ import com.example.ui.theme.PixelQsThemeTokens
 import kotlin.math.roundToInt
 
 /**
- * Thick Material 3 Expressive brightness slider (46.dp track) with solid pastel fill,
- * brightness icon anchored inside the left edge, and a crisp 2.dp x 54.dp vertical divider thumb.
+ * Android 16 QPR1 rectangular Material 3 Expressive brightness slider:
+ * - Outer corners: RoundedCornerShape(14.dp)
+ * - Inner corners next to central divider: 4.dp
+ * - Vertical divider handle colored with MaterialTheme.colorScheme.primary
+ * 100% solid opaque colors.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +48,7 @@ fun ExpressiveBrightnessSlider(
     modifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
+    val primaryColor = MaterialTheme.colorScheme.primary
     val interactionSource = remember { MutableInteractionSource() }
     val clamped = value.coerceIn(0.02f, 1f)
 
@@ -57,7 +61,7 @@ fun ExpressiveBrightnessSlider(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .height(58.dp),
         contentAlignment = Alignment.Center
     ) {
         Slider(
@@ -67,54 +71,74 @@ fun ExpressiveBrightnessSlider(
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(56.dp)
                 .testTag("brightness_slider"),
             thumb = {
-                // Crisp vertical divider thumb (2.dp x 54.dp) framed by solid background gap
+                // Crisp vertical divider handle in MaterialTheme.colorScheme.primary
                 Box(
                     modifier = Modifier
-                        .width(10.dp)
+                        .width(12.dp)
                         .height(54.dp)
                         .background(tokens.panelBackground),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(2.dp)
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(tokens.sliderThumb)
+                            .width(4.dp)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(primaryColor)
                     )
                 }
             },
             track = { sliderState ->
                 val fraction = ((sliderState.value - sliderState.valueRange.start) /
                     (sliderState.valueRange.endInclusive - sliderState.valueRange.start))
-                    .coerceIn(0.08f, 1f)
+                    .coerceIn(0.08f, 0.96f)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(23.dp))
-                        .background(tokens.sliderInactive)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tokens.panelBackground)
                 ) {
-                    // Solid filled active portion
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction)
-                            .height(46.dp)
-                            .clip(
-                                RoundedCornerShape(
-                                    topStart = 23.dp,
-                                    bottomStart = 23.dp,
-                                    topEnd = 10.dp,
-                                    bottomEnd = 10.dp
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        // Left filled bar: 14.dp outer corners, 4.dp inner corners
+                        Box(
+                            modifier = Modifier
+                                .weight(fraction)
+                                .height(48.dp)
+                                .clip(
+                                    RoundedCornerShape(
+                                        topStart = 14.dp,
+                                        bottomStart = 14.dp,
+                                        topEnd = 4.dp,
+                                        bottomEnd = 4.dp
+                                    )
                                 )
-                            )
-                            .background(tokens.sliderActive)
-                    )
-                    // Anchored brightness icon + percentage label on the left edge
+                                .background(tokens.sliderActive)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        // Right unfilled track: 4.dp inner corners, 14.dp outer corners
+                        val remaining = (1f - fraction).coerceAtLeast(0.04f)
+                        Box(
+                            modifier = Modifier
+                                .weight(remaining)
+                                .height(48.dp)
+                                .clip(
+                                    RoundedCornerShape(
+                                        topStart = 4.dp,
+                                        bottomStart = 4.dp,
+                                        topEnd = 14.dp,
+                                        bottomEnd = 14.dp
+                                    )
+                                )
+                                .background(tokens.sliderInactive)
+                        )
+                    }
+
+                    // Anchored brightness icon + percentage label
                     Row(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
@@ -134,12 +158,13 @@ fun ExpressiveBrightnessSlider(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = tokens.onTileActive,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .clickable(onClick = onRequestWriteSettings)
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
+
                     Text(
                         text = "${(clamped * 100f).roundToInt()}%",
                         style = MaterialTheme.typography.labelMedium,

@@ -4,8 +4,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -21,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,10 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.PixelQsThemeTokens
 
 /**
- * Signature Google Pixel Android 16 Material 3 Expressive tile with:
- * 1. Click Bounce (scale 0.93f while pressed, bouncy spring release)
- * 2. Shape + Color Morphing (Circle/Pill when off <-> 22.dp Squircle/RoundedRect when on)
- * 100% solid opaque surfaces.
+ * Large 2-column Material 3 Expressive tile (icon + title + subtitle).
+ * Inactive = Pill, Active = RoundedRectangle(22.dp), Click Bounce = 0.93f spring.
  */
 @Composable
 fun ExpressiveLargeTile(
@@ -57,16 +59,18 @@ fun ExpressiveLargeTile(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 76.dp,
+    height: Dp = 64.dp,
+    editMode: Boolean = false,
     testTag: String = "qs_tile_large"
 ) {
     val tokens = PixelQsThemeTokens.current
+    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
-        animationSpec = spring(
+        targetValue = if (isPressed && !reducedMotion) 0.93f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
@@ -75,7 +79,7 @@ fun ExpressiveLargeTile(
 
     val cornerRadius by animateDpAsState(
         targetValue = if (active) 22.dp else (height / 2f),
-        animationSpec = spring(
+        animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
@@ -84,13 +88,13 @@ fun ExpressiveLargeTile(
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "tile_bg_large"
     )
 
     val contentColor by animateColorAsState(
         targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "tile_fg_large"
     )
 
@@ -105,6 +109,10 @@ fun ExpressiveLargeTile(
             }
             .clip(shape)
             .background(containerColor)
+            .then(
+                if (editMode) Modifier.border(2.dp, tokens.accentPrimary, shape)
+                else Modifier
+            )
             .testTag(testTag)
             .semantics {
                 contentDescription = "$title, ${if (active) "ativado" else "desativado"}, $subtitle"
@@ -147,9 +155,33 @@ fun ExpressiveLargeTile(
                 )
             }
         }
+        if (editMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 0.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accentPrimary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Editar bloco",
+                    tint = tokens.onAccentPrimary,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
     }
 }
 
+/**
+ * Small 1-column horizontal tile (~1.25:1 aspect at fixed 64.dp height in a 4-column grid):
+ * - Inactive: horizontal oval pill (CircleShape / full half-height radius)
+ * - Active: horizontal rounded rectangle (RoundedCornerShape(18.dp))
+ * - Simultaneous click bounce + shape/color morphing
+ */
 @Composable
 fun ExpressiveSmallTile(
     label: String,
@@ -157,16 +189,18 @@ fun ExpressiveSmallTile(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 76.dp,
+    height: Dp = 64.dp,
+    editMode: Boolean = false,
     testTag: String = "qs_tile_small"
 ) {
     val tokens = PixelQsThemeTokens.current
+    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
-        animationSpec = spring(
+        targetValue = if (isPressed && !reducedMotion) 0.93f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
@@ -174,8 +208,8 @@ fun ExpressiveSmallTile(
     )
 
     val cornerRadius by animateDpAsState(
-        targetValue = if (active) 22.dp else (height / 2f),
-        animationSpec = spring(
+        targetValue = if (active) 18.dp else (height / 2f),
+        animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
@@ -184,13 +218,13 @@ fun ExpressiveSmallTile(
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "tile_bg_small"
     )
 
     val contentColor by animateColorAsState(
         targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "tile_fg_small"
     )
 
@@ -205,6 +239,10 @@ fun ExpressiveSmallTile(
             }
             .clip(shape)
             .background(containerColor)
+            .then(
+                if (editMode) Modifier.border(2.dp, tokens.accentPrimary, shape)
+                else Modifier
+            )
             .testTag(testTag)
             .semantics {
                 contentDescription = "$label, ${if (active) "ativado" else "desativado"}"
@@ -221,8 +259,26 @@ fun ExpressiveSmallTile(
             imageVector = icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(26.dp)
+            modifier = Modifier.size(24.dp)
         )
+        if (editMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accentPrimary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Editar bloco",
+                    tint = tokens.onAccentPrimary,
+                    modifier = Modifier.size(10.dp)
+                )
+            }
+        }
     }
 }
 
@@ -236,12 +292,13 @@ fun ExpressiveCompactPill(
     testTag: String = "qs_compact_pill"
 ) {
     val tokens = PixelQsThemeTokens.current
+    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.93f else 1f,
-        animationSpec = spring(
+        targetValue = if (isPressed && !reducedMotion) 0.93f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
@@ -250,7 +307,7 @@ fun ExpressiveCompactPill(
 
     val cornerRadius by animateDpAsState(
         targetValue = if (active) 20.dp else 28.dp,
-        animationSpec = spring(
+        animationSpec = if (reducedMotion) snap() else spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
@@ -259,13 +316,13 @@ fun ExpressiveCompactPill(
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "pill_bg"
     )
 
     val contentColor by animateColorAsState(
         targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
         label = "pill_fg"
     )
 

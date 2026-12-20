@@ -1,11 +1,15 @@
 package com.example.service
 
+import android.app.ActivityOptions
 import android.app.Notification
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.example.data.NotificationItem
@@ -14,7 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Streams real active Android notifications into the Stage 1 Pixel QS panel.
+ * Streams real active Android notifications into the Stage 1 Pixel QS panel
+ * with support for opening original PendingIntents and auto-cancel dismissal.
  */
 class PixelNotificationListener : NotificationListenerService() {
 
@@ -90,6 +95,8 @@ class PixelNotificationListener : NotificationListenerService() {
             null
         }
 
+        val isAutoCancel = (sbn.notification.flags and Notification.FLAG_AUTO_CANCEL) != 0
+
         return NotificationItem(
             key = sbn.key,
             packageName = sbn.packageName,
@@ -98,7 +105,9 @@ class PixelNotificationListener : NotificationListenerService() {
             text = text,
             postTime = sbn.postTime,
             icon = iconBitmap,
-            isClearable = sbn.isClearable
+            isClearable = sbn.isClearable,
+            contentIntent = sbn.notification.contentIntent,
+            isAutoCancel = isAutoCancel
         )
     }
 
@@ -120,5 +129,45 @@ class PixelNotificationListener : NotificationListenerService() {
 
         private val _notifications = MutableStateFlow<List<NotificationItem>>(emptyList())
         val notifications: StateFlow<List<NotificationItem>> = _notifications.asStateFlow()
+
+        /**
+         * Launches the notification's original PendingIntent (falling back to the app's launch
+         * intent with FLAG_ACTIVITY_NEW_TASK), and cancels it if FLAG_AUTO_CANCEL is set.
+         */
+        fun openNotification(context: Context, item: NotificationItem) {
+            var launched = false
+            val pi = item.contentIntent
+            if (pi != null) {
+                launched = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val opts = ActivityOptions.makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                            )
+                        pi.send(context, 0, null, null, null, null, opts.toBundle())
+                    } else {
+                        pi.send()
+                    }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            if (!launched) {
+                try {
+                    val launchIntent = context.packageManager.getLaunchIntentForPackage(item.packageName)
+                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (launchIntent != null) {
+                        context.startActivity(launchIntent)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+
+            if (item.isAutoCancel) {
+                instance?.dismissNotification(item.key)
+            }
+        }
     }
 }

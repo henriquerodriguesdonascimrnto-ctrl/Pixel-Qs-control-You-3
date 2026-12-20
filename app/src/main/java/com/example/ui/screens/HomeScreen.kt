@@ -178,7 +178,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (serviceRunning)
-                            "Área de gesto de ${prefs.gestureHeightDp}dp ativa no topo da tela"
+                            "Gesto de ${prefs.gestureHeightDp}dp (${prefs.triggerPosition.shortLabel}) ativo no topo"
                         else
                             "Toque para iniciar o serviço em segundo plano",
                         style = MaterialTheme.typography.bodyMedium,
@@ -342,7 +342,7 @@ fun HomeScreen(
                         Column {
                             Text(
                                 text = when {
-                                    isColorPaused -> "Troca de cor pausada (≤ 20%)"
+                                    isColorPaused -> "AMOLED #000000 + Economia (≤ 20%)"
                                     !prefs.dynamicWallpaperEnabled -> "Modo manual fixo"
                                     battery.isCharging -> "Carregando • Cor automática ativa"
                                     else -> "Cor automática ativa (${battery.levelPercent}%)"
@@ -352,9 +352,9 @@ fun HomeScreen(
                             )
                             Text(
                                 text = if (isColorPaused)
-                                    "Retoma automaticamente ao carregar ou acima de 20%."
+                                    "Animações reduzidas e troca de cor pausada até carregar ou passar de 20%."
                                 else
-                                    "Regra de economia em ≤ 20%: ${if (prefs.pauseAtLowBatteryEnabled) "ligada" else "desligada"}",
+                                    "AMOLED ≤ 20% e pausa de cor: ${if (prefs.pauseAtLowBatteryEnabled) "ligada" else "desligada"}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (isColorPaused) tokens.onDangerContainer else tokens.textSecondary
                             )

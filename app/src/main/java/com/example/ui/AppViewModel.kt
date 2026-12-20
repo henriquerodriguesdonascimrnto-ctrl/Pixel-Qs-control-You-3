@@ -13,6 +13,8 @@ import com.example.data.NotificationItem
 import com.example.data.PermissionStatus
 import com.example.data.SystemStatus
 import com.example.data.ThemeMode
+import com.example.data.TilePlacement
+import com.example.data.TriggerPosition
 import com.example.data.WallpaperColorExtractor
 import com.example.service.ControlCenterService
 import com.example.service.PixelNotificationListener
@@ -90,8 +92,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.setGestureHeightDp(heightDp)
     }
 
+    fun setTriggerPosition(position: TriggerPosition) {
+        prefs.setTriggerPosition(position)
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         prefs.setThemeMode(mode)
+    }
+
+    fun updateTileLayout(items: List<TilePlacement>) {
+        prefs.setTileLayout(items)
+    }
+
+    fun resetTileLayout() {
+        prefs.resetTileLayout()
     }
 
     fun selectPaletteManually(paletteId: String) {

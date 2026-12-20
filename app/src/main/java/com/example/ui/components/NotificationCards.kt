@@ -33,13 +33,17 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +57,8 @@ import java.util.Locale
 fun NotificationsSection(
     notifications: List<NotificationItem>,
     hasListenerAccess: Boolean,
+    nestedScrollConnection: NestedScrollConnection? = null,
+    onNotificationClick: (NotificationItem) -> Unit,
     onDismiss: (String) -> Unit,
     onClearAll: () -> Unit,
     onGrantAccess: () -> Unit,
@@ -108,7 +114,7 @@ fun NotificationsSection(
                 SolidEmptyNotificationCard(
                     icon = Icons.Rounded.NotificationsOff,
                     title = "Acesso às notificações desativado",
-                    subtitle = "Conceda permissão para ver e dispensar notificações reais aqui.",
+                    subtitle = "Conceda permissão para ver, abrir e dispensar notificações reais aqui.",
                     actionLabel = "Conceder acesso",
                     onAction = onGrantAccess
                 )
@@ -117,7 +123,7 @@ fun NotificationsSection(
                 SolidEmptyNotificationCard(
                     icon = Icons.Rounded.Notifications,
                     title = "Tudo limpo por aqui",
-                    subtitle = "Novas notificações dos seus apps aparecerão em cartões sólidos.",
+                    subtitle = "Novas notificações aparecerão aqui em cartões sólidos clicáveis.",
                     actionLabel = null,
                     onAction = null
                 )
@@ -127,11 +133,16 @@ fun NotificationsSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
+                        .weight(1f, fill = true)
+                        .let { mod ->
+                            if (nestedScrollConnection != null) mod.nestedScroll(nestedScrollConnection)
+                            else mod
+                        }
                 ) {
                     items(items = notifications, key = { it.key }) { item ->
                         SwipeableNotificationCard(
                             item = item,
+                            onClick = { onNotificationClick(item) },
                             onDismiss = { onDismiss(item.key) }
                         )
                     }
@@ -207,6 +218,7 @@ private fun SolidEmptyNotificationCard(
 @Composable
 private fun SwipeableNotificationCard(
     item: NotificationItem,
+    onClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -259,6 +271,11 @@ private fun SwipeableNotificationCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(tokens.surfaceCard)
+                .testTag("notification_card_${item.packageName}")
+                .clickable(
+                    role = Role.Button,
+                    onClick = onClick
+                )
                 .padding(14.dp),
             verticalAlignment = Alignment.Top
         ) {
