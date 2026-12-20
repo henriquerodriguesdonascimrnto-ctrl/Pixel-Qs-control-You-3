@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppPrefsSnapshot
+import com.example.data.SplashDurationOption
 import com.example.data.ThemeMode
 import com.example.data.TriggerPosition
 import com.example.ui.theme.ExpressiveColorDatabase
@@ -76,6 +77,7 @@ fun SettingsScreen(
     onToggleDynamicWallpaper: (Boolean) -> Unit,
     onTogglePauseAtLowBattery: (Boolean) -> Unit,
     onChangeThemeMode: (ThemeMode) -> Unit,
+    onChangeSplashDuration: (SplashDurationOption) -> Unit,
     onSelectPalette: (String) -> Unit,
     onChangeGestureHeight: (Int) -> Unit,
     onChangeTriggerPosition: (TriggerPosition) -> Unit,
@@ -381,6 +383,44 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = mode.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) tokens.onTileActive else tokens.textSecondary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Splash screen duration selector (2s / 5s default = 5500ms / 8s)
+            Text(
+                text = "Duração da animação inicial",
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.textPrimary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(tokens.surfaceCard)
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SplashDurationOption.entries.forEach { option ->
+                    val selected = prefs.splashDuration == option
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) tokens.tileActive else tokens.surfaceCard)
+                            .testTag("splash_duration_${option.name.lowercase()}")
+                            .clickable { onChangeSplashDuration(option) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (option == SplashDurationOption.MEDIUM) "${option.label} (padrão)" else option.label,
                             style = MaterialTheme.typography.labelLarge,
                             color = if (selected) tokens.onTileActive else tokens.textSecondary
                         )

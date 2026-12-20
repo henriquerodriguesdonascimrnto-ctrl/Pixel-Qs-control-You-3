@@ -20,7 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -29,14 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.PixelQsThemeTokens
-import kotlin.math.roundToInt
 
 /**
- * Android 16 QPR1 rectangular Material 3 Expressive brightness slider:
- * - Outer corners: RoundedCornerShape(14.dp)
- * - Inner corners next to central divider: 4.dp
- * - Vertical divider handle colored with MaterialTheme.colorScheme.primary
- * 100% solid opaque colors.
+ * Pure Android 16 QPR1 rectangular brightness slider (v2.1):
+ * - Zero numeric percentage or text overlay inside the bar
+ * - Outer corners: RoundedCornerShape(16.dp), inner corners next to divider: 4.dp
+ * - Solid fill and prominent vertical divider marker in MaterialTheme.colorScheme.primary
+ * - Clean brightness sun icon only on the left end
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +47,7 @@ fun ExpressiveBrightnessSlider(
 ) {
     val tokens = PixelQsThemeTokens.current
     val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     val interactionSource = remember { MutableInteractionSource() }
     val clamped = value.coerceIn(0.02f, 1f)
 
@@ -66,7 +65,12 @@ fun ExpressiveBrightnessSlider(
     ) {
         Slider(
             value = clamped,
-            onValueChange = onValueChange,
+            onValueChange = { next ->
+                if (!canWriteSettings) {
+                    onRequestWriteSettings()
+                }
+                onValueChange(next)
+            },
             valueRange = 0.02f..1f,
             interactionSource = interactionSource,
             modifier = Modifier
@@ -74,7 +78,6 @@ fun ExpressiveBrightnessSlider(
                 .height(56.dp)
                 .testTag("brightness_slider"),
             thumb = {
-                // Crisp vertical divider handle in MaterialTheme.colorScheme.primary
                 Box(
                     modifier = Modifier
                         .width(12.dp)
@@ -94,33 +97,33 @@ fun ExpressiveBrightnessSlider(
             track = { sliderState ->
                 val fraction = ((sliderState.value - sliderState.valueRange.start) /
                     (sliderState.valueRange.endInclusive - sliderState.valueRange.start))
-                    .coerceIn(0.08f, 0.96f)
+                    .coerceIn(0.10f, 0.96f)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(tokens.panelBackground)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        // Left filled bar: 14.dp outer corners, 4.dp inner corners
+                        // Left filled portion in solid primary color (16.dp outer, 4.dp inner)
                         Box(
                             modifier = Modifier
                                 .weight(fraction)
                                 .height(48.dp)
                                 .clip(
                                     RoundedCornerShape(
-                                        topStart = 14.dp,
-                                        bottomStart = 14.dp,
+                                        topStart = 16.dp,
+                                        bottomStart = 16.dp,
                                         topEnd = 4.dp,
                                         bottomEnd = 4.dp
                                     )
                                 )
-                                .background(tokens.sliderActive)
+                                .background(primaryColor)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        // Right unfilled track: 4.dp inner corners, 14.dp outer corners
+                        // Right unfilled track (4.dp inner, 16.dp outer)
                         val remaining = (1f - fraction).coerceAtLeast(0.04f)
                         Box(
                             modifier = Modifier
@@ -130,48 +133,27 @@ fun ExpressiveBrightnessSlider(
                                     RoundedCornerShape(
                                         topStart = 4.dp,
                                         bottomStart = 4.dp,
-                                        topEnd = 14.dp,
-                                        bottomEnd = 14.dp
+                                        topEnd = 16.dp,
+                                        bottomEnd = 16.dp
                                     )
                                 )
                                 .background(tokens.sliderInactive)
                         )
                     }
 
-                    // Anchored brightness icon + percentage label
-                    Row(
+                    // Clean sun/brightness icon only on the left edge (zero text/percentage)
+                    Icon(
+                        imageVector = brightnessIcon,
+                        contentDescription = "Brilho da tela",
+                        tint = onPrimaryColor,
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = brightnessIcon,
-                            contentDescription = "Brilho da tela",
-                            tint = tokens.onTileActive,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        if (!canWriteSettings) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Permitir brilho",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = tokens.onTileActive,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(onClick = onRequestWriteSettings)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "${(clamped * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (fraction > 0.85f) tokens.onTileActive else tokens.onTileInactive,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 14.dp)
+                            .padding(start = 14.dp)
+                            .size(22.dp)
+                            .let { mod ->
+                                if (!canWriteSettings) mod.clickable(onClick = onRequestWriteSettings)
+                                else mod
+                            }
                     )
                 }
             }

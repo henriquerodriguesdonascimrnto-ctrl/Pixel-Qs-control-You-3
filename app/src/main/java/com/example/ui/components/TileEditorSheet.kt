@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,17 +23,19 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,8 +76,12 @@ fun packTilesIntoRows(items: List<TilePlacement>): List<List<TilePlacement>> {
     return rows
 }
 
+/**
+ * Embedded in-tree overlay card for editing a tile WITHOUT creating a new Android Window.
+ * Eliminates WindowManager$BadTokenException crashes when running inside TYPE_APPLICATION_OVERLAY Service.
+ */
 @Composable
-fun TileQuickEditDialog(
+fun TileQuickEditOverlayCard(
     placement: TilePlacement,
     canMoveBack: Boolean,
     canMoveForward: Boolean,
@@ -82,34 +89,58 @@ fun TileQuickEditDialog(
     onMoveBack: () -> Unit,
     onMoveForward: () -> Unit,
     onMoveOtherPage: () -> Unit,
-    onHide: () -> Unit,
-    onDismiss: () -> Unit
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
     val otherPage = if (placement.page == 0) 2 else 1
+    val dismissInteraction = remember { MutableInteractionSource() }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = tokens.surfaceCard,
-        titleContentColor = tokens.textPrimary,
-        textContentColor = tokens.textSecondary,
-        title = {
-            Text(
-                text = "Editar: ${placement.id.defaultTitle}",
-                style = MaterialTheme.typography.titleLarge
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.panelBackground)
+            .clickable(
+                interactionSource = dismissInteraction,
+                indication = null,
+                onClick = onDismiss
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = tokens.surfaceCard,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { /* consume tap inside card */ }
+                )
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Editar: ${placement.id.defaultTitle}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.textPrimary
+                )
+
                 EditActionRow(
                     icon = Icons.Rounded.AspectRatio,
-                    title = "Alternar Tamanho",
+                    title = "Alternar tamanho (Grande 2x1 / Pequeno 1x1)",
                     subtitle = if (placement.isLarge)
-                        "Atual: Grande (2 colunas) → Pequeno (1 coluna)"
+                        "Atual: Grande (2 colunas) → mudar para Pequeno (1x1)"
                     else
-                        "Atual: Pequeno (1 coluna) → Grande (2 colunas)",
+                        "Atual: Pequeno (1 coluna) → mudar para Grande (2x1)",
                     onClick = {
-                        onToggleSize()
+                        runCatching { onToggleSize() }
                         onDismiss()
                     },
                     testTag = "edit_toggle_size_button"
@@ -121,17 +152,17 @@ fun TileQuickEditDialog(
                 ) {
                     CompactMoveChip(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        label = "Antes",
+                        label = "Esquerda",
                         enabled = canMoveBack,
-                        onClick = onMoveBack,
+                        onClick = { runCatching { onMoveBack() } },
                         modifier = Modifier.weight(1f),
                         testTag = "edit_move_back_button"
                     )
                     CompactMoveChip(
                         icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                        label = "Depois",
+                        label = "Direita",
                         enabled = canMoveForward,
-                        onClick = onMoveForward,
+                        onClick = { runCatching { onMoveForward() } },
                         modifier = Modifier.weight(1f),
                         testTag = "edit_move_forward_button"
                     )
@@ -142,7 +173,7 @@ fun TileQuickEditDialog(
                     title = "Mover para Página $otherPage",
                     subtitle = "Transfere este atalho entre a Página 1 e a Página 2",
                     onClick = {
-                        onMoveOtherPage()
+                        runCatching { onMoveOtherPage() }
                         onDismiss()
                     },
                     testTag = "edit_switch_page_button"
@@ -150,23 +181,119 @@ fun TileQuickEditDialog(
 
                 EditActionRow(
                     icon = Icons.Rounded.VisibilityOff,
-                    title = "Ocultar bloco",
-                    subtitle = "Envia para a gaveta inferior (pode readicionar depois)",
+                    title = "Remover da grade",
+                    subtitle = "Move para a gaveta inferior (pode readicionar depois)",
                     onClick = {
-                        onHide()
+                        runCatching { onRemove() }
                         onDismiss()
                     },
                     isDanger = true,
                     testTag = "edit_hide_tile_button"
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Fechar", color = tokens.accentPrimary)
+
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.tileInactive,
+                        contentColor = tokens.onTileInactive
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("edit_close_options_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Fechar opções")
+                }
             }
         }
-    )
+    }
+}
+
+/**
+ * Embedded in-tree Power Action card (also replaces AlertDialog so Service overlay never crashes).
+ */
+@Composable
+fun PowerActionOverlayCard(
+    onOpenAccessibility: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = PixelQsThemeTokens.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.panelBackground)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = tokens.surfaceCard,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { /* consume tap */ }
+                )
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Menu de Energia",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = "Para abrir o menu nativo de desligar e reiniciar diretamente da central, ative o serviço opcional de Acessibilidade nas configurações.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Fechar", color = tokens.textSecondary)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            runCatching { onOpenAccessibility() }
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.accentPrimary,
+                            contentColor = tokens.onAccentPrimary
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Ativar Acessibilidade")
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -295,7 +422,7 @@ fun HiddenTilesDrawer(
                             .clip(RoundedCornerShape(18.dp))
                             .background(tokens.tileInactive)
                             .testTag("add_hidden_tile_${hidden.id.name.lowercase()}")
-                            .clickable { onAddTile(hidden.id) }
+                            .clickable { runCatching { onAddTile(hidden.id) } }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -327,7 +454,7 @@ fun HiddenTilesDrawer(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextButton(
-                onClick = onResetLayout,
+                onClick = { runCatching { onResetLayout() } },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("edit_reset_layout_button")

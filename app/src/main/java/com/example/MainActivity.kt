@@ -12,9 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -166,8 +166,8 @@ class MainActivity : ComponentActivity() {
                             if (reducedMotion) {
                                 fadeIn(snap()) togetherWith fadeOut(snap())
                             } else {
-                                fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
-                                    fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                                fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(160, easing = FastOutSlowInEasing))
                             }
                         },
                         label = "screen_nav"
@@ -220,6 +220,9 @@ class MainActivity : ComponentActivity() {
                                     onChangeThemeMode = {
                                         viewModel.setThemeMode(it)
                                     },
+                                    onChangeSplashDuration = {
+                                        viewModel.setSplashDuration(it)
+                                    },
                                     onSelectPalette = {
                                         viewModel.selectPaletteManually(it)
                                     },
@@ -246,15 +249,12 @@ class MainActivity : ComponentActivity() {
                         visible = showInAppPanel,
                         enter = if (reducedMotion) fadeIn(snap()) else slideInVertically(
                             initialOffsetY = { -it },
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) + fadeIn(),
+                            animationSpec = tween(220, easing = FastOutSlowInEasing)
+                        ) + fadeIn(tween(180)),
                         exit = if (reducedMotion) fadeOut(snap()) else slideOutVertically(
                             targetOffsetY = { -it },
-                            animationSpec = spring(stiffness = Spring.StiffnessMedium)
-                        ) + fadeOut()
+                            animationSpec = tween(190, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(150))
                     ) {
                         BackHandler(enabled = showInAppPanel) {
                             showInAppPanel = false
@@ -294,15 +294,18 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Fast ~820ms Material 3 Expressive Splash Screen with organic animated blobs
+                    // Configurable M3 Expressive Splash Screen (default 5500ms / 5s)
                     AnimatedVisibility(
                         visible = showSplash,
                         enter = fadeIn(snap()),
                         exit = fadeOut(
-                            animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow)
+                            animationSpec = if (reducedMotion) snap() else tween(260, easing = FastOutSlowInEasing)
                         )
                     ) {
-                        ExpressiveSplashScreen(onFinished = { showSplash = false })
+                        ExpressiveSplashScreen(
+                            durationMs = prefs.splashDuration.durationMs,
+                            onFinished = { showSplash = false }
+                        )
                     }
 
                     SnackbarHost(

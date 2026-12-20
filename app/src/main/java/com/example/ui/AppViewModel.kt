@@ -100,6 +100,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.setThemeMode(mode)
     }
 
+    fun setSplashDuration(option: com.example.data.SplashDurationOption) {
+        prefs.setSplashDuration(option)
+    }
+
     fun updateTileLayout(items: List<TilePlacement>) {
         prefs.setTileLayout(items)
     }

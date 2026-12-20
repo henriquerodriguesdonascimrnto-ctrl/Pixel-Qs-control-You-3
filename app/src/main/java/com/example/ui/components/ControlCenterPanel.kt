@@ -4,10 +4,10 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -65,15 +65,15 @@ import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.WifiTethering
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -105,6 +105,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private data class ResolvedTileSpec(
     val title: String,
@@ -115,15 +116,12 @@ private data class ResolvedTileSpec(
 )
 
 /**
- * Clean Android 16 QPR1 2-Stage Control Center & Notification Shade (v2.0):
- * - No top stage pill, no X close button, no bottom expand button
- * - Header starts right at top of panel with cutout safety (native status bar hidden on open)
- * - Discreet bottom pill drag handle
- * - Native vertical drag gestures (with NestedScrollConnection cooperation on notifications)
- * - Clickable notifications (PendingIntent / app launch fallback / auto-cancel)
- * - Rectangular 14.dp/4.dp brightness slider with primary-colored vertical divider
- * - 4-column grid with horizontal 64.dp small tiles (~1.25:1 pill <-> 18.dp rect)
- * - Full interactive Edit Mode (toggle size, reorder, move pages, hide/add, reset)
+ * High-performance 60 fps Android 16 QPR1 2-Stage Control Center (v2.1):
+ * - GPU-driven drag translationY & alpha via graphicsLayer (zero layout recomposition per frame)
+ * - Fast tween(200ms, FastOutSlowInEasing) transitions, 0.dp shadow elevation
+ * - Embedded in-tree TileQuickEditOverlayCard & PowerActionOverlayCard (zero AlertDialogs -> zero BadTokenException crashes)
+ * - Clean rectangular brightness slider with zero percentage text
+ * - Clean footer without redundant "Página X de Y" badge
  * - 100% solid opaque surfaces throughout
  */
 @Composable
@@ -154,9 +152,9 @@ fun ControlCenterOverlayHost(
     var editMode by remember { mutableStateOf(false) }
     var editingTile by remember { mutableStateOf<TilePlacement?>(null) }
     var showFeedbackMessage by remember { mutableStateOf<String?>(null) }
-    var showPowerDialog by remember { mutableStateOf(false) }
+    var showPowerCard by remember { mutableStateOf(false) }
 
-    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(15_000L)
@@ -167,9 +165,13 @@ fun ControlCenterOverlayHost(
 
     LaunchedEffect(showFeedbackMessage) {
         if (showFeedbackMessage != null) {
-            delay(2_600L)
+            delay(2_400L)
             showFeedbackMessage = null
         }
+    }
+
+    val fastTween = remember(reducedMotion) {
+        if (reducedMotion) snap() else tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
     }
 
     fun settleDrag() {
@@ -178,37 +180,24 @@ fun ControlCenterOverlayHost(
             when {
                 stage == 1 && current > 120f -> {
                     stage = 2
-                    dragOffsetY.animateTo(
-                        0f,
-                        if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow)
-                    )
+                    dragOffsetY.animateTo(0f, fastTween)
                 }
                 stage == 1 && current < -110f -> {
                     onClose()
                 }
                 stage == 2 && current < -120f -> {
                     editMode = false
+                    editingTile = null
                     stage = 1
-                    dragOffsetY.animateTo(
-                        0f,
-                        if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow)
-                    )
+                    dragOffsetY.animateTo(0f, fastTween)
                 }
                 else -> {
-                    dragOffsetY.animateTo(
-                        0f,
-                        if (reducedMotion) snap() else spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
+                    dragOffsetY.animateTo(0f, fastTween)
                 }
             }
         }
     }
 
-    // Allows notification LazyColumn to scroll normally while handing overscroll drags
-    // at top (down -> Stage 2) and bottom (up -> close) straight to the panel gesture engine.
     val notificationsNestedScroll = remember(stage) {
         object : NestedScrollConnection {
             override fun onPostScroll(
@@ -237,50 +226,42 @@ fun ControlCenterOverlayHost(
 
     LaunchedEffect(externalDragPx) {
         if (externalDragPx < 0f) {
-            dragOffsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = if (reducedMotion) snap() else spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        } else if (externalDragPx > 0f && stage == 1) {
-            if (externalDragPx > 380f) {
-                stage = 2
-                dragOffsetY.animateTo(
-                    0f,
-                    if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMedium)
-                )
-            }
+            dragOffsetY.animateTo(0f, fastTween)
+        } else if (externalDragPx > 380f && stage == 1) {
+            stage = 2
+            dragOffsetY.animateTo(0f, fastTween)
         }
     }
 
-    val clockText = remember(nowMillis) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
+    val clockFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateFormatter = remember { SimpleDateFormat("EEE, d 'de' MMM", Locale("pt", "BR")) }
+
+    val clockText by remember(nowMillis) {
+        derivedStateOf { clockFormatter.format(Date(nowMillis)) }
     }
-    val dateText = remember(nowMillis) {
-        SimpleDateFormat("EEE, d 'de' MMM", Locale("pt", "BR"))
-            .format(Date(nowMillis))
-            .replaceFirstChar { it.uppercase() }
+    val dateText by remember(nowMillis) {
+        derivedStateOf {
+            dateFormatter.format(Date(nowMillis)).replaceFirstChar { it.uppercase() }
+        }
     }
 
-    val hasListenerAccess = remember(nowMillis) {
-        PermissionHelper.isNotificationListenerEnabled(context)
+    val hasListenerAccess by remember(nowMillis) {
+        derivedStateOf { PermissionHelper.isNotificationListenerEnabled(context) }
     }
-    val canWriteSettings = remember(nowMillis) {
-        Settings.System.canWrite(context)
+    val canWriteSettings by remember(nowMillis) {
+        derivedStateOf { Settings.System.canWrite(context) }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.panelBackground)
-            .pointerInput(stage, editMode) {
+            .pointerInput(stage, editMode, editingTile != null, showPowerCard) {
                 detectVerticalDragGestures(
                     onDragEnd = { settleDrag() },
                     onDragCancel = { settleDrag() },
                     onVerticalDrag = { _, delta ->
-                        if (!editMode) {
+                        if (!editMode && editingTile == null && !showPowerCard) {
                             scope.launch {
                                 val next = (dragOffsetY.value + delta * 0.65f).coerceIn(-300f, 300f)
                                 dragOffsetY.snapTo(next)
@@ -295,7 +276,10 @@ fun ControlCenterOverlayHost(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars))
                 .graphicsLayer {
-                    translationY = dragOffsetY.value * 0.25f
+                    // Pure GPU transform — zero layout recomposition per finger drag frame
+                    val offset = dragOffsetY.value
+                    translationY = offset * 0.28f
+                    alpha = (1f - (abs(offset) / 900f)).coerceIn(0.85f, 1f)
                 }
                 .padding(horizontal = 16.dp)
                 .padding(top = 14.dp, bottom = 6.dp)
@@ -306,8 +290,8 @@ fun ControlCenterOverlayHost(
                     if (reducedMotion) {
                         fadeIn(snap()) togetherWith fadeOut(snap())
                     } else {
-                        fadeIn(spring(stiffness = Spring.StiffnessMedium)) togetherWith
-                            fadeOut(spring(stiffness = Spring.StiffnessMedium))
+                        fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(160, easing = FastOutSlowInEasing))
                     }
                 },
                 label = "qs_stage_transition",
@@ -337,38 +321,49 @@ fun ControlCenterOverlayHost(
                         canWriteSettings = canWriteSettings,
                         editMode = editMode,
                         controller = controller,
-                        onToggleEditMode = { editMode = !editMode },
+                        onToggleEditMode = {
+                            editMode = !editMode
+                            if (!editMode) editingTile = null
+                        },
                         onSelectTileForEdit = { editingTile = it },
                         onAddHiddenTile = { tileId, targetPage ->
-                            val maxOrder = tileLayout
-                                .filter { it.page == targetPage && it.visible }
-                                .maxOfOrNull { it.order } ?: -1
-                            val updated = tileLayout.map { item ->
-                                if (item.id == tileId) item.copy(
-                                    visible = true,
-                                    page = targetPage,
-                                    order = maxOrder + 1
-                                ) else item
+                            runCatching {
+                                val maxOrder = tileLayout
+                                    .filter { it.page == targetPage && it.visible }
+                                    .maxOfOrNull { it.order } ?: -1
+                                val updated = tileLayout.map { item ->
+                                    if (item.id == tileId) item.copy(
+                                        visible = true,
+                                        page = targetPage,
+                                        order = maxOrder + 1
+                                    ) else item
+                                }
+                                onUpdateTileLayout(updated)
                             }
-                            onUpdateTileLayout(updated)
                         },
                         onResetTileLayout = {
-                            onResetTileLayout()
-                            showFeedbackMessage = "Layout padrão restaurado"
+                            runCatching {
+                                onResetTileLayout()
+                                showFeedbackMessage = "Layout padrão restaurado"
+                            }
                         },
                         onFeedback = { showFeedbackMessage = it },
                         onRequestWriteSettings = { PermissionHelper.openWriteSettings(context) },
                         onOpenSettings = onOpenSettings,
                         onPowerPressed = {
                             if (!controller.triggerPowerDialog()) {
-                                showPowerDialog = true
+                                showPowerCard = true
                             }
                         }
                     )
                 }
             }
 
-            AnimatedVisibility(visible = showFeedbackMessage != null) {
+            AnimatedVisibility(
+                visible = showFeedbackMessage != null,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(150))
+            ) {
                 showFeedbackMessage?.let { msg ->
                     Box(
                         modifier = Modifier
@@ -388,7 +383,7 @@ fun ControlCenterOverlayHost(
                 }
             }
 
-            // Discreet centered bottom pill drag handle (tap or drag)
+            // Discreet centered bottom pill drag handle
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -397,6 +392,7 @@ fun ControlCenterOverlayHost(
                     .clickable {
                         if (stage == 1) stage = 2 else {
                             editMode = false
+                            editingTile = null
                             stage = 1
                         }
                     },
@@ -411,100 +407,100 @@ fun ControlCenterOverlayHost(
                 )
             }
         }
-    }
 
-    // Real interactive Tile Edit Dialog
-    editingTile?.let { target ->
-        val pageItems = tileLayout.filter { it.page == target.page && it.visible }.sortedBy { it.order }
-        val idx = pageItems.indexOfFirst { it.id == target.id }
-
-        TileQuickEditDialog(
-            placement = target,
-            canMoveBack = idx > 0,
-            canMoveForward = idx in 0 until pageItems.lastIndex,
-            onToggleSize = {
-                val updated = tileLayout.map { item ->
-                    if (item.id == target.id) item.copy(isLarge = !item.isLarge) else item
+        // Embedded in-tree Quick Edit Card (zero new Android Window -> fixes overlay Service crash)
+        AnimatedVisibility(
+            visible = editingTile != null,
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(150, easing = FastOutSlowInEasing))
+        ) {
+            editingTile?.let { target ->
+                val pageItems = remember(tileLayout, target.page) {
+                    tileLayout.filter { it.page == target.page && it.visible }.sortedBy { it.order }
                 }
-                onUpdateTileLayout(updated)
-            },
-            onMoveBack = {
-                if (idx > 0) {
-                    val prev = pageItems[idx - 1]
-                    val updated = tileLayout.map { item ->
-                        when (item.id) {
-                            target.id -> item.copy(order = prev.order)
-                            prev.id -> item.copy(order = target.order)
-                            else -> item
+                val idx = pageItems.indexOfFirst { it.id == target.id }
+
+                TileQuickEditOverlayCard(
+                    placement = target,
+                    canMoveBack = idx > 0,
+                    canMoveForward = idx in 0 until pageItems.lastIndex,
+                    onToggleSize = {
+                        runCatching {
+                            val updated = tileLayout.map { item ->
+                                if (item.id == target.id) item.copy(isLarge = !item.isLarge) else item
+                            }
+                            onUpdateTileLayout(updated)
                         }
-                    }
-                    onUpdateTileLayout(updated)
-                    editingTile = updated.firstOrNull { it.id == target.id }
-                }
-            },
-            onMoveForward = {
-                if (idx in 0 until pageItems.lastIndex) {
-                    val next = pageItems[idx + 1]
-                    val updated = tileLayout.map { item ->
-                        when (item.id) {
-                            target.id -> item.copy(order = next.order)
-                            next.id -> item.copy(order = target.order)
-                            else -> item
+                    },
+                    onMoveBack = {
+                        runCatching {
+                            if (idx > 0) {
+                                val prev = pageItems[idx - 1]
+                                val updated = tileLayout.map { item ->
+                                    when (item.id) {
+                                        target.id -> item.copy(order = prev.order)
+                                        prev.id -> item.copy(order = target.order)
+                                        else -> item
+                                    }
+                                }
+                                onUpdateTileLayout(updated)
+                                editingTile = updated.firstOrNull { it.id == target.id }
+                            }
                         }
-                    }
-                    onUpdateTileLayout(updated)
-                    editingTile = updated.firstOrNull { it.id == target.id }
-                }
-            },
-            onMoveOtherPage = {
-                val destPage = if (target.page == 0) 1 else 0
-                val maxOrder = tileLayout
-                    .filter { it.page == destPage && it.visible }
-                    .maxOfOrNull { it.order } ?: -1
-                val updated = tileLayout.map { item ->
-                    if (item.id == target.id) item.copy(page = destPage, order = maxOrder + 1)
-                    else item
-                }
-                onUpdateTileLayout(updated)
-            },
-            onHide = {
-                val updated = tileLayout.map { item ->
-                    if (item.id == target.id) item.copy(visible = false) else item
-                }
-                onUpdateTileLayout(updated)
-            },
-            onDismiss = { editingTile = null }
-        )
-    }
-
-    if (showPowerDialog) {
-        AlertDialog(
-            onDismissRequest = { showPowerDialog = false },
-            containerColor = tokens.surfaceCard,
-            titleContentColor = tokens.textPrimary,
-            textContentColor = tokens.textSecondary,
-            title = { Text("Menu de Energia") },
-            text = {
-                Text(
-                    "Para abrir o menu nativo de desligar e reiniciar diretamente da central, ative o serviço opcional de Acessibilidade nas configurações."
+                    },
+                    onMoveForward = {
+                        runCatching {
+                            if (idx in 0 until pageItems.lastIndex) {
+                                val next = pageItems[idx + 1]
+                                val updated = tileLayout.map { item ->
+                                    when (item.id) {
+                                        target.id -> item.copy(order = next.order)
+                                        next.id -> item.copy(order = target.order)
+                                        else -> item
+                                    }
+                                }
+                                onUpdateTileLayout(updated)
+                                editingTile = updated.firstOrNull { it.id == target.id }
+                            }
+                        }
+                    },
+                    onMoveOtherPage = {
+                        runCatching {
+                            val destPage = if (target.page == 0) 1 else 0
+                            val maxOrder = tileLayout
+                                .filter { it.page == destPage && it.visible }
+                                .maxOfOrNull { it.order } ?: -1
+                            val updated = tileLayout.map { item ->
+                                if (item.id == target.id) item.copy(page = destPage, order = maxOrder + 1)
+                                else item
+                            }
+                            onUpdateTileLayout(updated)
+                        }
+                    },
+                    onRemove = {
+                        runCatching {
+                            val updated = tileLayout.map { item ->
+                                if (item.id == target.id) item.copy(visible = false) else item
+                            }
+                            onUpdateTileLayout(updated)
+                        }
+                    },
+                    onDismiss = { editingTile = null }
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showPowerDialog = false
-                        PermissionHelper.openAccessibilitySettings(context)
-                    }
-                ) {
-                    Text("Ativar Acessibilidade", color = tokens.accentPrimary)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPowerDialog = false }) {
-                    Text("Fechar", color = tokens.textSecondary)
-                }
             }
-        )
+        }
+
+        // Embedded in-tree Power Action Card (zero new Android Window)
+        AnimatedVisibility(
+            visible = showPowerCard,
+            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(150, easing = FastOutSlowInEasing))
+        ) {
+            PowerActionOverlayCard(
+                onOpenAccessibility = { PermissionHelper.openAccessibilitySettings(context) },
+                onDismiss = { showPowerCard = false }
+            )
+        }
     }
 }
 
@@ -526,7 +522,6 @@ private fun StageOneContent(
     val tokens = PixelQsThemeTokens.current
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Clean compact header right at the top of the panel
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -553,7 +548,6 @@ private fun StageOneContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 4 Quick Pills (2x2 grid)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -606,7 +600,6 @@ private fun StageOneContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Clickable real notifications with seamless NestedScrollConnection
         NotificationsSection(
             notifications = notifications,
             hasListenerAccess = hasListenerAccess,
@@ -641,14 +634,15 @@ private fun StageTwoContent(
     val tokens = PixelQsThemeTokens.current
     val reducedMotion = PixelQsThemeTokens.reducedMotion
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
-    val hiddenTiles = remember(tileLayout) { tileLayout.filter { !it.visible } }
+    val hiddenTiles by remember(tileLayout) {
+        derivedStateOf { tileLayout.filter { !it.visible } }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
     ) {
-        // Large Clock & Date right at top; Carrier + Signal/WiFi/Battery on right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -675,7 +669,7 @@ private fun StageTwoContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // Rectangular Android 16 QPR1 Brightness Slider (14.dp outer, 4.dp inner, primary handle)
+        // Pure Android 16 QPR1 rectangular brightness slider (16.dp outer, 4.dp inner, zero text)
         ExpressiveBrightnessSlider(
             value = systemStatus.brightness,
             onValueChange = { value -> controller.setBrightness(value) },
@@ -685,7 +679,6 @@ private fun StageTwoContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // 2-Page HorizontalPager backed by persistent editable TilePlacement list
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
@@ -694,10 +687,13 @@ private fun StageTwoContent(
             pageSpacing = 12.dp,
             verticalAlignment = Alignment.Top
         ) { page ->
-            val pageTiles = remember(tileLayout, page) {
-                tileLayout.filter { it.page == page && it.visible }.sortedBy { it.order }
+            val packedRows by remember(tileLayout, page) {
+                derivedStateOf {
+                    packTilesIntoRows(
+                        tileLayout.filter { it.page == page && it.visible }.sortedBy { it.order }
+                    )
+                }
             }
-            val packedRows = remember(pageTiles) { packTilesIntoRows(pageTiles) }
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -773,7 +769,7 @@ private fun StageTwoContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Solid dot pager indicator (••)
+        // Visual dot/pill page indicator (••)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -783,10 +779,7 @@ private fun StageTwoContent(
                 val selected = pagerState.currentPage == idx
                 val dotWidth by animateDpAsState(
                     targetValue = if (selected) 20.dp else 8.dp,
-                    animationSpec = if (reducedMotion) snap() else spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
+                    animationSpec = if (reducedMotion) snap() else tween(200, easing = FastOutSlowInEasing),
                     label = "pager_dot_w"
                 )
                 Box(
@@ -800,8 +793,11 @@ private fun StageTwoContent(
             }
         }
 
-        // Real interactive Edit Mode drawer with hidden/available tiles tray
-        AnimatedVisibility(visible = editMode) {
+        AnimatedVisibility(
+            visible = editMode,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150))
+        ) {
             HiddenTilesDrawer(
                 hiddenTiles = hiddenTiles,
                 activePage = pagerState.currentPage,
@@ -815,28 +811,14 @@ private fun StageTwoContent(
         Spacer(modifier = Modifier.weight(1f, fill = true))
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Footer bar: Page indicator + Edit, Settings Gear, Power
+        // Clean footer: ONLY the 3 circular action buttons aligned right (no redundant "Página X de Y" badge)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(tokens.surfaceCard)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Página ${pagerState.currentPage + 1} de 2",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tokens.textSecondary
-                )
-            }
-
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FooterActionCircle(
                     icon = Icons.Rounded.Edit,

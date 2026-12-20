@@ -15,6 +15,12 @@ enum class TriggerPosition(val label: String, val shortLabel: String) {
     RIGHT_HALF("Lado direito 50%", "Direita")
 }
 
+enum class SplashDurationOption(val label: String, val durationMs: Long) {
+    SHORT("2s", 2000L),
+    MEDIUM("5s", 5500L),
+    LONG("8s", 8000L)
+}
+
 enum class TileId(val defaultTitle: String, val defaultLarge: Boolean, val defaultPage: Int) {
     WIFI("Wi-Fi", true, 0),
     BLUETOOTH("Bluetooth", true, 0),
@@ -158,6 +164,7 @@ data class AppPrefsSnapshot(
     val triggerPosition: TriggerPosition = TriggerPosition.FULL,
     val serviceEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val splashDuration: SplashDurationOption = SplashDurationOption.MEDIUM,
     val lastWallpaperHex: Int? = null,
     val lastColorUpdateMillis: Long = 0L,
     val tileLayout: List<TilePlacement> = TileLayoutDefaults.defaultPlacements()

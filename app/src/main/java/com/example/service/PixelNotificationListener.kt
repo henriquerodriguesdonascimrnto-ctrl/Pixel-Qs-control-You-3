@@ -12,16 +12,26 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.LruCache
 import com.example.data.NotificationItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
- * Streams real active Android notifications into the Stage 1 Pixel QS panel
- * with support for opening original PendingIntents and auto-cancel dismissal.
+ * Streams real active Android notifications on Dispatchers.IO with in-memory
+ * icon/app-label caches so scrolling and pulling the Control Center stays at 60 fps.
  */
 class PixelNotificationListener : NotificationListenerService() {
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val iconCache = LruCache<String, Bitmap>(32)
+    private val labelCache = HashMap<String, String>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -32,6 +42,13 @@ class PixelNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         instance = null
+    }
+
+    override fun onDestroy() {
+        ioScope.cancel()
+        iconCache.evictAll()
+        labelCache.clear()
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -45,33 +62,31 @@ class PixelNotificationListener : NotificationListenerService() {
     }
 
     fun refreshNotifications() {
-        val list = try {
-            activeNotifications
-                ?.filter { !it.isOngoing && it.packageName != packageName }
-                ?.sortedByDescending { it.postTime }
-                ?.take(25)
-                ?.mapNotNull { sbn -> toItem(sbn) }
-                ?: emptyList()
-        } catch (_: Exception) {
-            emptyList()
+        ioScope.launch {
+            val list = runCatching {
+                activeNotifications
+                    ?.filter { !it.isOngoing && it.packageName != packageName }
+                    ?.sortedByDescending { it.postTime }
+                    ?.take(25)
+                    ?.mapNotNull { sbn -> toItem(sbn) }
+                    ?: emptyList()
+            }.getOrDefault(emptyList())
+            _notifications.value = list
         }
-        _notifications.value = list
     }
 
     fun dismissNotification(key: String) {
-        try {
-            cancelNotification(key)
-        } catch (_: Exception) {
-        }
         _notifications.value = _notifications.value.filterNot { it.key == key }
+        ioScope.launch {
+            runCatching { cancelNotification(key) }
+        }
     }
 
     fun clearAllNotifications() {
-        try {
-            cancelAllNotifications()
-        } catch (_: Exception) {
-        }
         _notifications.value = _notifications.value.filterNot { it.isClearable }
+        ioScope.launch {
+            runCatching { cancelAllNotifications() }
+        }
     }
 
     private fun toItem(sbn: StatusBarNotification): NotificationItem? {
@@ -81,25 +96,28 @@ class PixelNotificationListener : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty().trim()
         if (title.isEmpty() && text.isEmpty()) return null
 
-        val appName = try {
-            val ai = packageManager.getApplicationInfo(sbn.packageName, 0)
-            packageManager.getApplicationLabel(ai).toString()
-        } catch (_: PackageManager.NameNotFoundException) {
-            sbn.packageName
+        val pkg = sbn.packageName
+        val appName = synchronized(labelCache) {
+            labelCache.getOrPut(pkg) {
+                runCatching {
+                    val ai = packageManager.getApplicationInfo(pkg, 0)
+                    packageManager.getApplicationLabel(ai).toString()
+                }.getOrDefault(pkg)
+            }
         }
 
-        val iconBitmap = try {
-            val drawable = packageManager.getApplicationIcon(sbn.packageName)
-            drawableToSmallBitmap(drawable, 72)
-        } catch (_: Exception) {
-            null
-        }
+        val iconBitmap = iconCache.get(pkg) ?: runCatching {
+            val drawable = packageManager.getApplicationIcon(pkg)
+            val bmp = drawableToSmallBitmap(drawable, 64)
+            iconCache.put(pkg, bmp)
+            bmp
+        }.getOrNull()
 
         val isAutoCancel = (sbn.notification.flags and Notification.FLAG_AUTO_CANCEL) != 0
 
         return NotificationItem(
             key = sbn.key,
-            packageName = sbn.packageName,
+            packageName = pkg,
             appName = appName,
             title = title.ifEmpty { appName },
             text = text,
@@ -138,7 +156,7 @@ class PixelNotificationListener : NotificationListenerService() {
             var launched = false
             val pi = item.contentIntent
             if (pi != null) {
-                launched = try {
+                launched = runCatching {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                         val opts = ActivityOptions.makeBasic()
                             .setPendingIntentBackgroundActivityStartMode(
@@ -149,19 +167,16 @@ class PixelNotificationListener : NotificationListenerService() {
                         pi.send()
                     }
                     true
-                } catch (_: Exception) {
-                    false
-                }
+                }.getOrDefault(false)
             }
 
             if (!launched) {
-                try {
+                runCatching {
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(item.packageName)
                         ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     if (launchIntent != null) {
                         context.startActivity(launchIntent)
                     }
-                } catch (_: Exception) {
                 }
             }
 
