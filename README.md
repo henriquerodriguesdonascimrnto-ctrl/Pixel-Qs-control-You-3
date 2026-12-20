@@ -20,7 +20,7 @@ Uma Central de Controle moderna, leve e personalizável inspirada no visual **Ma
 - 🌑 **Modo Preto Profundo (AMOLED):** Opção manual de fundo preto puro (`#000000`) nas Configurações.
 - 🛡️ **Bloqueio da Central Original:** Abre a Central do Pixel no lugar da barra nativa do sistema.
 - 🌍 **Multilíngue:** Português, Inglês e Espanhol.
-- ⚡ **Leve e Otimizado:** Projetado para rodar fluido até em aparelhos mais modestos.
+- ⚡ **Leve e Otimizado:** Projetado para rodar fluido até em aparelhos mais modestos, OBS: O APP TÁ EM DESENVOLVIMENTO POR ISSO PODE HAVER BUGS E TRAVAMENTOS MAS TAMOS TRABALHANDO PARA OTIMIZAR O MAXIMO O APP 
 
 ---
 
