@@ -5,9 +5,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,7 @@ private val FastColorTween = tween<androidx.compose.ui.graphics.Color>(durationM
  * Large 2-column Material 3 Expressive tile (icon + title + subtitle).
  * Lightweight 200ms GPU-friendly transitions with 0.dp shadow elevation.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpressiveLargeTile(
     title: String,
@@ -66,6 +68,7 @@ fun ExpressiveLargeTile(
     modifier: Modifier = Modifier,
     height: Dp = 64.dp,
     editMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     testTag: String = "qs_tile_large"
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -117,11 +120,12 @@ fun ExpressiveLargeTile(
             .semantics {
                 contentDescription = "$title, $stateLabel, $subtitle"
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true),
                 role = Role.Button,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart
@@ -180,6 +184,7 @@ fun ExpressiveLargeTile(
  * Small 1-column horizontal tile in 4-column grid.
  * Inactive = horizontal oval pill; Active = RoundedCornerShape(18.dp).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpressiveSmallTile(
     label: String,
@@ -189,6 +194,7 @@ fun ExpressiveSmallTile(
     modifier: Modifier = Modifier,
     height: Dp = 64.dp,
     editMode: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     testTag: String = "qs_tile_small"
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -240,11 +246,12 @@ fun ExpressiveSmallTile(
             .semantics {
                 contentDescription = "$label, $stateLabel"
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true),
                 role = Role.Button,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -275,6 +282,7 @@ fun ExpressiveSmallTile(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExpressiveCompactPill(
     label: String,
@@ -282,6 +290,7 @@ fun ExpressiveCompactPill(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     testTag: String = "qs_compact_pill"
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -326,11 +335,12 @@ fun ExpressiveCompactPill(
             .semantics {
                 contentDescription = "$label, $stateLabel"
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true),
                 role = Role.Button,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart

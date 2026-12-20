@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,11 +61,13 @@ fun NotificationsSection(
     notifications: List<NotificationItem>,
     hasListenerAccess: Boolean,
     nestedScrollConnection: NestedScrollConnection? = null,
+    listState: LazyListState = rememberLazyListState(),
     onNotificationClick: (NotificationItem) -> Unit,
     onDismiss: (String) -> Unit,
     onClearAll: () -> Unit,
     onGrantAccess: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    headerModifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
 
@@ -71,6 +75,7 @@ fun NotificationsSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(headerModifier)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -132,6 +137,7 @@ fun NotificationsSection(
             }
             else -> {
                 LazyColumn(
+                    state = listState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
