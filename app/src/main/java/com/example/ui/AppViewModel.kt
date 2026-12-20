@@ -39,6 +39,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val batteryState: StateFlow<BatteryState> = BatteryMonitor.batteryState
     val notifications: StateFlow<List<NotificationItem>> = PixelNotificationListener.notifications
     val serviceRunning: StateFlow<Boolean> = ControlCenterService.isRunning
+    val usingAccessibilityOverlay: StateFlow<Boolean> = ControlCenterService.usingAccessibilityOverlay
 
     private val _permissions = MutableStateFlow(PermissionHelper.checkAll(appContext))
     val permissions: StateFlow<PermissionStatus> = _permissions.asStateFlow()
@@ -64,7 +65,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setServiceEnabled(enabled: Boolean): Boolean {
-        if (enabled && !PermissionHelper.checkAll(appContext).overlayGranted) {
+        val perms = PermissionHelper.checkAll(appContext)
+        if (enabled && !perms.overlayGranted && !perms.accessibilityGranted) {
             _statusBannerRes.value = R.string.msg_grant_overlay
             PermissionHelper.openOverlaySettings(appContext)
             return false
@@ -105,6 +107,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setTriggerPosition(position: TriggerPosition) {
         prefs.setTriggerPosition(position)
+        if (prefs.state.value.showTriggerGuide) {
+            ControlCenterService.flashTriggerGuide()
+        }
+    }
+
+    fun setTriggerHeightDp(heightDp: Int) {
+        prefs.setTriggerHeightDp(heightDp)
+        if (prefs.state.value.showTriggerGuide) {
+            ControlCenterService.flashTriggerGuide()
+        }
+    }
+
+    fun setShowTriggerGuide(enabled: Boolean) {
+        prefs.setShowTriggerGuide(enabled)
+        if (enabled) {
+            ControlCenterService.flashTriggerGuide()
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {

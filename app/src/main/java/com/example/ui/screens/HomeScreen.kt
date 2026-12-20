@@ -60,7 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppPrefsSnapshot
 import com.example.data.PermissionStatus
-import com.example.service.ControlCenterService
 import com.example.ui.theme.PixelQsThemeTokens
 
 @Composable
@@ -88,10 +86,6 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
-    val context = LocalContext.current
-    val statusBarHeightDp = remember(context) {
-        ControlCenterService.readSystemStatusBarHeightDp(context)
-    }
 
     Box(
         modifier = modifier
@@ -187,7 +181,7 @@ fun HomeScreen(
                             stringResource(
                                 R.string.home_service_active_desc,
                                 stringResource(prefs.triggerPosition.shortLabelRes),
-                                statusBarHeightDp
+                                prefs.triggerHeightDp
                             )
                         else
                             stringResource(R.string.home_service_inactive_desc),

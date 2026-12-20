@@ -177,6 +177,8 @@ data class AppPrefsSnapshot(
     val isFirstLaunch: Boolean = true,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val triggerPosition: TriggerPosition = TriggerPosition.FULL,
+    val triggerHeightDp: Int = 40,
+    val showTriggerGuide: Boolean = false,
     val serviceEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val lastWallpaperHex: Int? = null,

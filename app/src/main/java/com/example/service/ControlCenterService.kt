@@ -10,9 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -64,30 +67,40 @@ import kotlinx.coroutines.launch
 
 /**
  * Persistent ForegroundService hosting:
- * 1. Invisible top trigger bar sitting EXACTLY over status_bar_height (min 24.dp),
- *    with x=0, y=0, FLAG_LAYOUT_IN_SCREEN, FLAG_LAYOUT_NO_LIMITS, SHORT_EDGES, and fitInsetsTypes=0 (API 30+).
- * 2. 100% solid 4x4 Jetpack Compose Control Center overlay covering the entire status bar area.
- * 3. Instant native SystemUI shade blocking when blockSystemShade is enabled.
+ * 1. Top gesture trigger overlay using TYPE_ACCESSIBILITY_OVERLAY when Accessibility is active
+ *    (so it renders above the SystemUI status bar on Android 8–16), with automatic fallback to
+ *    TYPE_APPLICATION_OVERLAY otherwise.
+ * 2. Minimum non-zero alpha background (Color.argb(1, 0, 0, 0)) so Android's touch compositor
+ *    never drops touches on the invisible strip.
+ * 3. Adjustable height (24dp–64dp, default 40dp) with optional 3-second visual guide preview.
+ * 4. 100% solid 4x4 Jetpack Compose Control Center overlay (also prefers TYPE_ACCESSIBILITY_OVERLAY).
  */
 class ControlCenterService : Service() {
 
-    private lateinit var windowManager: WindowManager
+    private lateinit var appWindowManager: WindowManager
     private lateinit var prefs: AppPreferences
     private lateinit var systemController: SystemController
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var handleView: View? = null
+    private var handleWindowManager: WindowManager? = null
+    private var handleUsesA11yOverlay: Boolean = false
+
     private var panelView: ComposeView? = null
+    private var panelWindowManager: WindowManager? = null
     private var composeOwner: ServiceComposeOwner? = null
 
     private var wallpaperReceiver: WallpaperChangeReceiver? = null
     private var batteryReceiver: BroadcastReceiver? = null
 
     private val dragDeltaPx = MutableStateFlow(0f)
+    private var guideHideRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        instance = this
+        appWindowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefs = AppPreferences.getInstance(this)
         systemController = SystemController.getInstance(this)
 
@@ -107,11 +120,7 @@ class ControlCenterService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_OPEN_PANEL -> {
-                markTriggerActivated()
-                if (prefs.state.value.blockSystemShade) {
-                    systemController.dismissNativeShade()
-                }
-                showPanel()
+                openStageOne(dismissNative = true)
             }
         }
         return START_STICKY
@@ -120,12 +129,16 @@ class ControlCenterService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        guideHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        guideHideRunnable = null
         _isRunning.value = false
+        _usingAccessibilityOverlay.value = false
         isPanelOpen = false
         removePanelView()
         removeHandleView()
         unregisterDynamicReceivers()
         serviceScope.cancel()
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
@@ -209,7 +222,14 @@ class ControlCenterService : Service() {
     private fun observePreferences() {
         serviceScope.launch {
             prefs.state.collect { snap ->
-                updateHandleLayout(snap.triggerPosition)
+                if (handleView == null) {
+                    setupTopGestureHandle()
+                } else {
+                    updateHandleLayout(snap.triggerPosition, snap.triggerHeightDp)
+                }
+                if (!snap.showTriggerGuide) {
+                    clearGuideHighlight()
+                }
             }
         }
     }
@@ -220,86 +240,111 @@ class ControlCenterService : Service() {
         resources.displayMetrics
     ).toInt()
 
-    /**
-     * Exact system status bar height (minimum 24.dp), never spilling below the status bar.
-     */
-    private fun getExactStatusBarHeightPx(): Int =
-        readSystemStatusBarHeightPx(this)
+    private fun resolveTriggerHeightPx(heightDp: Int): Int =
+        dpToPx(heightDp.coerceIn(MIN_TRIGGER_HEIGHT_DP, MAX_TRIGGER_HEIGHT_DP))
 
-    private fun computeHandleWidthAndGravity(position: TriggerPosition): Pair<Int, Int> {
+    /**
+     * Exact Gravity.TOP or Gravity.START positioning with x=0 (FULL/LEFT_HALF) or x=screenWidth/2 (RIGHT_HALF).
+     */
+    private fun computeHandleBounds(position: TriggerPosition): Pair<Int, Int> {
         val screenWidth = resources.displayMetrics.widthPixels
         return when (position) {
-            TriggerPosition.FULL ->
-                WindowManager.LayoutParams.MATCH_PARENT to (Gravity.TOP or Gravity.START)
-            TriggerPosition.LEFT_HALF ->
-                (screenWidth / 2) to (Gravity.TOP or Gravity.START)
-            TriggerPosition.RIGHT_HALF ->
-                (screenWidth / 2) to (Gravity.TOP or Gravity.END)
+            TriggerPosition.FULL -> WindowManager.LayoutParams.MATCH_PARENT to 0
+            TriggerPosition.LEFT_HALF -> (screenWidth / 2) to 0
+            TriggerPosition.RIGHT_HALF -> (screenWidth / 2) to (screenWidth / 2)
         }
     }
 
-    private fun setupTopGestureHandle() {
-        if (!Settings.canDrawOverlays(this)) return
-        if (handleView != null) return
-
-        val view = View(this).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            var startY = 0f
-            var opened = false
-            setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startY = event.rawY
-                        opened = false
-                        markTriggerActivated()
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dy = event.rawY - startY
-                        if (dy > 8f) {
-                            markTriggerActivated()
-                            if (!opened) {
-                                opened = true
-                                if (prefs.state.value.blockSystemShade) {
-                                    systemController.dismissNativeShade()
-                                }
-                                showPanel()
-                            }
-                            dragDeltaPx.value = dy.coerceAtLeast(0f)
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (opened) {
-                            dragDeltaPx.value = -1f
-                        }
-                        opened = false
-                        true
-                    }
-                    else -> true
-                }
+    private fun resolveOverlayTarget(): Triple<Context, WindowManager, Boolean>? {
+        val a11y = PixelAccessibilityService.instance
+        if (a11y != null) {
+            val a11yWm = runCatching {
+                a11y.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            }.getOrNull()
+            if (a11yWm != null) {
+                return Triple(a11y, a11yWm, true)
             }
         }
+        return if (Settings.canDrawOverlays(this)) {
+            Triple(this, appWindowManager, false)
+        } else {
+            null
+        }
+    }
 
-        val snap = prefs.state.value
-        val (widthPx, gravity) = computeHandleWidthAndGravity(snap.triggerPosition)
+    private fun reattachHandleForAccessibilityChange() {
+        mainHandler.post {
+            val a11yConnected = PixelAccessibilityService.instance != null
+            if (handleView != null && handleUsesA11yOverlay == a11yConnected) {
+                return@post
+            }
+            removeHandleView()
+            setupTopGestureHandle()
+        }
+    }
 
-        val params = WindowManager.LayoutParams(
-            widthPx,
-            getExactStatusBarHeightPx(),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+    private fun buildTriggerTouchView(contextForView: Context): View = View(contextForView).apply {
+        // Non-zero minimum alpha so Android's touch compositor never ignores touches
+        setBackgroundColor(INVISIBLE_TOUCH_COLOR)
+        var startY = 0f
+        var opened = false
+        setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startY = event.rawY
+                    opened = false
+                    markTriggerActivated()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.rawY - startY
+                    if (dy > 8f) {
+                        markTriggerActivated()
+                        if (!opened) {
+                            opened = true
+                            openStageOne(dismissNative = prefs.state.value.blockSystemShade)
+                        }
+                        dragDeltaPx.value = dy.coerceAtLeast(0f)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (opened) {
+                        dragDeltaPx.value = -1f
+                    }
+                    opened = false
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun buildHandleLayoutParams(
+        widthPx: Int,
+        heightPx: Int,
+        offsetX: Int,
+        useA11yOverlay: Boolean
+    ): WindowManager.LayoutParams {
+        val windowType = when {
+            useA11yOverlay -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE,
+            else -> @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        return WindowManager.LayoutParams(
+            widthPx,
+            heightPx,
+            windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            this.gravity = gravity
-            x = 0
+            gravity = Gravity.TOP or Gravity.START
+            x = offsetX
             y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
@@ -309,38 +354,112 @@ class ControlCenterService : Service() {
                 fitInsetsTypes = 0
             }
         }
+    }
 
-        runCatching {
-            windowManager.addView(view, params)
-            handleView = view
+    private fun setupTopGestureHandle() {
+        if (handleView != null) return
+
+        val snap = prefs.state.value
+        val (widthPx, offsetX) = computeHandleBounds(snap.triggerPosition)
+        val heightPx = resolveTriggerHeightPx(snap.triggerHeightDp)
+
+        val target = resolveOverlayTarget() ?: return
+        val (targetCtx, targetWm, usesA11y) = target
+
+        val primaryView = buildTriggerTouchView(targetCtx)
+        val primaryParams = buildHandleLayoutParams(widthPx, heightPx, offsetX, usesA11y)
+
+        val attachedPrimary = runCatching {
+            targetWm.addView(primaryView, primaryParams)
+            handleView = primaryView
+            handleWindowManager = targetWm
+            handleUsesA11yOverlay = usesA11y
+            _usingAccessibilityOverlay.value = usesA11y
+        }.isSuccess
+
+        // If TYPE_ACCESSIBILITY_OVERLAY fails for any reason, fall back cleanly to TYPE_APPLICATION_OVERLAY
+        if (!attachedPrimary && usesA11y && Settings.canDrawOverlays(this)) {
+            val fallbackView = buildTriggerTouchView(this)
+            val fallbackParams = buildHandleLayoutParams(widthPx, heightPx, offsetX, false)
+            runCatching {
+                appWindowManager.addView(fallbackView, fallbackParams)
+                handleView = fallbackView
+                handleWindowManager = appWindowManager
+                handleUsesA11yOverlay = false
+                _usingAccessibilityOverlay.value = false
+            }
         }
     }
 
-    private fun updateHandleLayout(position: TriggerPosition) {
+    private fun updateHandleLayout(position: TriggerPosition, heightDp: Int) {
         val v = handleView ?: return
+        val wm = handleWindowManager ?: return
         val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
-        val targetHeight = getExactStatusBarHeightPx()
-        val (targetWidth, targetGravity) = computeHandleWidthAndGravity(position)
-        if (lp.height != targetHeight || lp.width != targetWidth || lp.gravity != targetGravity) {
+        val targetHeight = resolveTriggerHeightPx(heightDp)
+        val (targetWidth, targetOffsetX) = computeHandleBounds(position)
+
+        if (lp.height != targetHeight ||
+            lp.width != targetWidth ||
+            lp.x != targetOffsetX ||
+            lp.y != 0 ||
+            lp.gravity != (Gravity.TOP or Gravity.START)
+        ) {
             lp.height = targetHeight
             lp.width = targetWidth
-            lp.gravity = targetGravity
-            lp.x = 0
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.x = targetOffsetX
             lp.y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 lp.fitInsetsTypes = 0
             }
             runCatching {
-                windowManager.updateViewLayout(v, lp)
+                wm.updateViewLayout(v, lp)
             }
         }
     }
 
+    private fun showGuideTemporarily() {
+        mainHandler.post {
+            val v = handleView ?: run {
+                setupTopGestureHandle()
+                handleView
+            } ?: return@post
+            v.setBackgroundColor(GUIDE_HIGHLIGHT_COLOR)
+            guideHideRunnable?.let { mainHandler.removeCallbacks(it) }
+            val hideTask = Runnable {
+                handleView?.setBackgroundColor(INVISIBLE_TOUCH_COLOR)
+            }
+            guideHideRunnable = hideTask
+            mainHandler.postDelayed(hideTask, GUIDE_FLASH_DURATION_MS)
+        }
+    }
+
+    private fun clearGuideHighlight() {
+        mainHandler.post {
+            guideHideRunnable?.let { mainHandler.removeCallbacks(it) }
+            guideHideRunnable = null
+            handleView?.setBackgroundColor(INVISIBLE_TOUCH_COLOR)
+        }
+    }
+
     private fun removeHandleView() {
+        val wm = handleWindowManager ?: appWindowManager
         handleView?.let {
-            runCatching { windowManager.removeView(it) }
+            runCatching { wm.removeView(it) }
         }
         handleView = null
+        handleWindowManager = null
+        handleUsesA11yOverlay = false
+    }
+
+    fun openStageOne(dismissNative: Boolean = true) {
+        mainHandler.post {
+            markTriggerActivated()
+            if (dismissNative && prefs.state.value.blockSystemShade) {
+                systemController.dismissNativeShade()
+            }
+            showPanel()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -367,8 +486,42 @@ class ControlCenterService : Service() {
         }
     }
 
+    private fun buildPanelLayoutParams(useA11yOverlay: Boolean): WindowManager.LayoutParams {
+        val windowType = when {
+            useA11yOverlay -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else -> @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        @Suppress("DEPRECATION")
+        return WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.OPAQUE
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
+        }
+    }
+
     private fun showPanel() {
-        if (!Settings.canDrawOverlays(this)) return
+        val target = resolveOverlayTarget() ?: return
+        val (_, targetWm, usesA11y) = target
+
         isPanelOpen = true
         systemController.refreshStatus()
         PixelNotificationListener.instance?.refreshNotifications()
@@ -449,36 +602,21 @@ class ControlCenterService : Service() {
             }
         }
 
-        @Suppress("DEPRECATION")
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-            PixelFormat.OPAQUE
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = 0
-            }
-        }
-
-        runCatching {
-            windowManager.addView(view, params)
+        val attachedPrimary = runCatching {
+            targetWm.addView(view, buildPanelLayoutParams(usesA11y))
             panelView = view
-        }.onFailure {
+            panelWindowManager = targetWm
+        }.isSuccess
+
+        if (!attachedPrimary) {
+            if (usesA11y && Settings.canDrawOverlays(this)) {
+                val attachedFallback = runCatching {
+                    appWindowManager.addView(view, buildPanelLayoutParams(false))
+                    panelView = view
+                    panelWindowManager = appWindowManager
+                }.isSuccess
+                if (attachedFallback) return
+            }
             isPanelOpen = false
             owner.onDestroy()
             composeOwner = null
@@ -493,16 +631,18 @@ class ControlCenterService : Service() {
 
     @Suppress("DEPRECATION")
     private fun removePanelView() {
+        val wm = panelWindowManager ?: appWindowManager
         panelView?.let { v ->
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     v.windowInsetsController?.show(WindowInsets.Type.statusBars())
                 }
                 v.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-                windowManager.removeView(v)
+                wm.removeView(v)
             }
         }
         panelView = null
+        panelWindowManager = null
         composeOwner?.onDestroy()
         composeOwner = null
     }
@@ -539,8 +679,21 @@ class ControlCenterService : Service() {
         private const val CHANNEL_ID = "pixel_qs_persistent_channel"
         private const val NOTIFICATION_ID = 1601
         private const val TRIGGER_GUARD_WINDOW_MS = 1800L
+        private const val GUIDE_FLASH_DURATION_MS = 3000L
+        const val MIN_TRIGGER_HEIGHT_DP = 24
+        const val MAX_TRIGGER_HEIGHT_DP = 64
+        const val DEFAULT_TRIGGER_HEIGHT_DP = 40
+
+        // Minimum non-zero alpha so Android touch compositor never skips the invisible strip
+        private val INVISIBLE_TOUCH_COLOR = Color.argb(1, 0, 0, 0)
+        // Softly visible guide tint when testing touch area height
+        private val GUIDE_HIGHLIGHT_COLOR = Color.argb(115, 103, 80, 164)
+
         const val ACTION_STOP = "com.example.action.STOP_QS_SERVICE"
         const val ACTION_OPEN_PANEL = "com.example.action.OPEN_QS_PANEL"
+
+        @Volatile
+        private var instance: ControlCenterService? = null
 
         @Volatile
         var isPanelOpen: Boolean = false
@@ -552,12 +705,37 @@ class ControlCenterService : Service() {
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
+        private val _usingAccessibilityOverlay = MutableStateFlow(false)
+        val usingAccessibilityOverlay: StateFlow<Boolean> = _usingAccessibilityOverlay.asStateFlow()
+
         fun markTriggerActivated() {
             lastTriggerMillis = System.currentTimeMillis()
         }
 
         fun isWithinTriggerGuardWindow(): Boolean =
             System.currentTimeMillis() - lastTriggerMillis <= TRIGGER_GUARD_WINDOW_MS
+
+        fun onAccessibilityStateChanged() {
+            instance?.reattachHandleForAccessibilityChange()
+        }
+
+        fun flashTriggerGuide() {
+            instance?.showGuideTemporarily()
+        }
+
+        fun openPanelFromAccessibility(context: Context) {
+            val svc = instance
+            if (svc != null) {
+                svc.openStageOne(dismissNative = false)
+            } else {
+                runCatching {
+                    val intent = Intent(context, ControlCenterService::class.java).apply {
+                        action = ACTION_OPEN_PANEL
+                    }
+                    ContextCompat.startForegroundService(context, intent)
+                }
+            }
+        }
 
         fun readSystemStatusBarHeightPx(context: Context): Int {
             val minPx = TypedValue.applyDimension(

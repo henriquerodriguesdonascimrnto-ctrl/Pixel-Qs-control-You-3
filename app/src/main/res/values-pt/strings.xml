@@ -56,7 +56,13 @@
     <string name="settings_refresh_wp">Atualizar wallpaper</string>
     <string name="settings_pick_image">Imagem</string>
     <string name="settings_trigger_title">Posição da barra de gatilho</string>
-    <string name="settings_trigger_desc">Altura exata da barra de status do sistema (%1$ddp). Fica exatamente por cima sem descer.</string>
+    <string name="settings_trigger_desc">Configure posição e altura tátil (24dp a 64dp). Usa sobreposição de Acessibilidade acima da barra de status quando ativa.</string>
+    <string name="settings_trigger_height_label">Altura da área tátil</string>
+    <string name="settings_trigger_default_40">Padrão 40dp</string>
+    <string name="settings_trigger_guide_title">Mostrar guia visual da área tátil</string>
+    <string name="settings_trigger_guide_desc">Deixa a barra levemente visível por 3 segundos ao ajustar o slider</string>
+    <string name="settings_trigger_mode_a11y">Modo: Acima da barra de status (Acessibilidade)</string>
+    <string name="settings_trigger_mode_overlay">Modo: Sobreposição padrão (Fallback)</string>
     <string name="trigger_full">Largura total</string>
     <string name="trigger_left">Lado esquerdo 50%</string>
     <string name="trigger_right">Lado direito 50%</string>

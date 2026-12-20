@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by viewModel.prefsState.collectAsState()
             val serviceRunning by viewModel.serviceRunning.collectAsState()
+            val usingA11yOverlay by viewModel.usingAccessibilityOverlay.collectAsState()
             val systemStatus by viewModel.systemStatus.collectAsState()
             val permissions by viewModel.permissions.collectAsState()
             val notifications by viewModel.notifications.collectAsState()
@@ -255,10 +256,17 @@ class MainActivity : ComponentActivity() {
                                                 onChangeTriggerPosition = {
                                                     viewModel.setTriggerPosition(it)
                                                 },
+                                                onChangeTriggerHeight = {
+                                                    viewModel.setTriggerHeightDp(it)
+                                                },
+                                                onToggleShowTriggerGuide = {
+                                                    viewModel.setShowTriggerGuide(it)
+                                                },
                                                 onRefreshWallpaperNow = {
                                                     viewModel.extractWallpaperColors(showToast = true)
                                                 },
-                                                onPickWallpaperImage = launchPhotoPicker
+                                                onPickWallpaperImage = launchPhotoPicker,
+                                                usingAccessibilityOverlay = usingA11yOverlay
                                             )
                                         }
                                     }

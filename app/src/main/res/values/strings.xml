@@ -55,8 +55,14 @@
     <string name="settings_block_shade_desc">Prevents Android\'s native notification shade from opening instead of or over this center (recommended)</string>
     <string name="settings_refresh_wp">Refresh wallpaper</string>
     <string name="settings_pick_image">Image</string>
-    <string name="settings_trigger_title">Status bar trigger position</string>
-    <string name="settings_trigger_desc">Exact system status bar height (%1$ddp). Consumes touch right on top without pushing downward.</string>
+    <string name="settings_trigger_title">Trigger bar position</string>
+    <string name="settings_trigger_desc">Configure position and touch height (24dp to 64dp). Uses Accessibility overlay above the status bar when active.</string>
+    <string name="settings_trigger_height_label">Touch area height</string>
+    <string name="settings_trigger_default_40">Default 40dp</string>
+    <string name="settings_trigger_guide_title">Show visual touch area guide</string>
+    <string name="settings_trigger_guide_desc">Briefly reveals the trigger strip for 3 seconds while adjusting the slider</string>
+    <string name="settings_trigger_mode_a11y">Mode: Above status bar (Accessibility)</string>
+    <string name="settings_trigger_mode_overlay">Mode: Standard overlay (Fallback)</string>
     <string name="trigger_full">Full width</string>
     <string name="trigger_left">Left 50%</string>
     <string name="trigger_right">Right 50%</string>

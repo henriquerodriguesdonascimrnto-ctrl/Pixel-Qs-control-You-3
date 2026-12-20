@@ -47,6 +47,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -59,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +77,7 @@ import com.example.service.ControlCenterService
 import com.example.ui.theme.ExpressiveColorDatabase
 import com.example.ui.theme.ExpressivePalette
 import com.example.ui.theme.PixelQsThemeTokens
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,21 +91,20 @@ fun SettingsScreen(
     onChangeThemeMode: (ThemeMode) -> Unit,
     onSelectPalette: (String) -> Unit,
     onChangeTriggerPosition: (TriggerPosition) -> Unit,
+    onChangeTriggerHeight: (Int) -> Unit,
+    onToggleShowTriggerGuide: (Boolean) -> Unit,
     onRefreshWallpaperNow: () -> Unit,
     onPickWallpaperImage: () -> Unit,
+    usingAccessibilityOverlay: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     val tokens = PixelQsThemeTokens.current
-    val context = LocalContext.current
     val darkPreview = when (prefs.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
-    }
-    val statusBarHeightDp = remember(context) {
-        ControlCenterService.readSystemStatusBarHeightDp(context)
     }
     val detectedLang = remember { LocaleHelper.detectedSystemLanguageLabel() }
 
@@ -335,7 +336,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Trigger position selector (exact detected status_bar_height, read-only)
+            // Trigger position + adjustable height slider (24dp–64dp, default 40dp) + optional visual guide
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -362,7 +363,7 @@ fun SettingsScreen(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "${statusBarHeightDp} dp",
+                            text = "${prefs.triggerHeightDp} dp",
                             style = MaterialTheme.typography.labelLarge,
                             color = tokens.onTileActive
                         )
@@ -370,9 +371,18 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.settings_trigger_desc, statusBarHeightDp),
+                    text = stringResource(R.string.settings_trigger_desc),
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(
+                        if (usingAccessibilityOverlay) R.string.settings_trigger_mode_a11y
+                        else R.string.settings_trigger_mode_overlay
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (usingAccessibilityOverlay) tokens.accentPrimary else tokens.textSecondary
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -407,7 +417,45 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${stringResource(R.string.settings_trigger_height_label)}: ${prefs.triggerHeightDp}dp",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = { onChangeTriggerHeight(ControlCenterService.DEFAULT_TRIGGER_HEIGHT_DP) },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("trigger_height_default_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_trigger_default_40),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.textPrimary
+                        )
+                    }
+                }
+                Slider(
+                    value = prefs.triggerHeightDp.toFloat(),
+                    onValueChange = { onChangeTriggerHeight(it.roundToInt()) },
+                    valueRange = 24f..64f,
+                    steps = 39,
+                    colors = SliderDefaults.colors(
+                        thumbColor = tokens.accentPrimary,
+                        activeTrackColor = tokens.accentPrimary,
+                        inactiveTrackColor = tokens.tileInactive
+                    ),
+                    modifier = Modifier.testTag("trigger_height_slider")
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 val previewAlignment = when (prefs.triggerPosition) {
                     TriggerPosition.FULL -> Alignment.Center
                     TriggerPosition.LEFT_HALF -> Alignment.CenterStart
@@ -420,7 +468,7 @@ fun SettingsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(statusBarHeightDp.coerceIn(24, 48).dp)
+                        .height(prefs.triggerHeightDp.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(tokens.surfaceCardElevated),
                     contentAlignment = previewAlignment
@@ -428,19 +476,69 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(previewFraction)
-                            .height(statusBarHeightDp.coerceIn(24, 48).dp)
+                            .height(prefs.triggerHeightDp.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(tokens.tileActive),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "${stringResource(prefs.triggerPosition.labelRes)} • ${statusBarHeightDp}dp",
+                            text = "${stringResource(prefs.triggerPosition.labelRes)} • ${prefs.triggerHeightDp}dp",
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.onTileActive,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(tokens.tileInactive)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleShowTriggerGuide(!prefs.showTriggerGuide) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_trigger_guide_title),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.textPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_trigger_guide_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = prefs.showTriggerGuide,
+                        onCheckedChange = onToggleShowTriggerGuide,
+                        thumbContent = if (prefs.showTriggerGuide) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = tokens.tileActive,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        } else null,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = tokens.onTileActive,
+                            checkedTrackColor = tokens.tileActive,
+                            uncheckedThumbColor = tokens.surfaceCard,
+                            uncheckedTrackColor = tokens.tileInactive,
+                            uncheckedBorderColor = tokens.outline
+                        ),
+                        modifier = Modifier.testTag("switch_trigger_visual_guide")
+                    )
                 }
             }
 

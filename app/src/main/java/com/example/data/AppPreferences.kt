@@ -67,6 +67,8 @@ class AppPreferences private constructor(context: Context) {
             isFirstLaunch = prefs.getBoolean(KEY_IS_FIRST_LAUNCH, true),
             appLanguage = AppLanguage.entries[langOrdinal],
             triggerPosition = TriggerPosition.entries[triggerOrdinal],
+            triggerHeightDp = prefs.getInt(KEY_TRIGGER_HEIGHT_DP, 40).coerceIn(24, 64),
+            showTriggerGuide = prefs.getBoolean(KEY_SHOW_TRIGGER_GUIDE, false),
             serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false),
             themeMode = ThemeMode.entries[themeOrdinal],
             lastWallpaperHex = if (hasHex) prefs.getInt(KEY_LAST_WALLPAPER_HEX, 0x7E8CE0) else null,
@@ -156,6 +158,21 @@ class AppPreferences private constructor(context: Context) {
         )
     }
 
+    fun setTriggerHeightDp(heightDp: Int) {
+        val clamped = heightDp.coerceIn(24, 64)
+        updateAsync(
+            transform = { it.copy(triggerHeightDp = clamped) },
+            persist = { putInt(KEY_TRIGGER_HEIGHT_DP, clamped) }
+        )
+    }
+
+    fun setShowTriggerGuide(enabled: Boolean) {
+        updateAsync(
+            transform = { it.copy(showTriggerGuide = enabled) },
+            persist = { putBoolean(KEY_SHOW_TRIGGER_GUIDE, enabled) }
+        )
+    }
+
     fun setServiceEnabled(enabled: Boolean) {
         updateAsync(
             transform = { it.copy(serviceEnabled = enabled) },
@@ -203,6 +220,8 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_IS_FIRST_LAUNCH = "is_first_launch_v3"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_TRIGGER_POSITION = "trigger_position"
+        private const val KEY_TRIGGER_HEIGHT_DP = "trigger_height_dp_v3"
+        private const val KEY_SHOW_TRIGGER_GUIDE = "show_trigger_guide"
         private const val KEY_SERVICE_ENABLED = "service_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LAST_WALLPAPER_HEX = "last_wallpaper_hex"

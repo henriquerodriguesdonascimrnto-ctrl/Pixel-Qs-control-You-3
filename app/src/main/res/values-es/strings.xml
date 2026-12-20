@@ -56,7 +56,13 @@
     <string name="settings_refresh_wp">Actualizar fondo</string>
     <string name="settings_pick_image">Imagen</string>
     <string name="settings_trigger_title">Posición del disparador superior</string>
-    <string name="settings_trigger_desc">Altura exacta de la barra de estado (%1$ddp). Consume el toque encima sin bajar.</string>
+    <string name="settings_trigger_desc">Configura posición y altura táctil (24dp a 64dp). Usa superposición de Accesibilidad encima de la barra de estado si está activa.</string>
+    <string name="settings_trigger_height_label">Altura del área táctil</string>
+    <string name="settings_trigger_default_40">Por defecto 40dp</string>
+    <string name="settings_trigger_guide_title">Mostrar guía visual del área táctil</string>
+    <string name="settings_trigger_guide_desc">Muestra ligeramente la barra durante 3 segundos al ajustar el deslizador</string>
+    <string name="settings_trigger_mode_a11y">Modo: Encima de barra de estado (Accesibilidad)</string>
+    <string name="settings_trigger_mode_overlay">Modo: Superposición estándar (Respaldo)</string>
     <string name="trigger_full">Ancho completo</string>
     <string name="trigger_left">Izquierda 50%</string>
     <string name="trigger_right">Derecha 50%</string>
