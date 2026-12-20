@@ -12,12 +12,15 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import com.example.R
 import com.example.data.BatteryMonitor
 import com.example.data.RingerState
 import com.example.data.SystemStatus
@@ -126,16 +129,14 @@ class SystemController private constructor(context: Context) {
             false
         }
         val carrier = try {
-            val raw = telephonyManager?.networkOperatorName.orEmpty().trim()
-            if (raw.isNotEmpty()) raw else "Operadora"
+            telephonyManager?.networkOperatorName.orEmpty().trim()
         } catch (_: Exception) {
-            "Operadora"
+            ""
         }
 
         _status.update { current ->
             current.copy(
                 wifiEnabled = wifiOn,
-                wifiLabel = if (wifiOn) "Conectado" else "Desativado",
                 mobileDataEnabled = mobileOn,
                 carrierName = carrier,
                 signalLevel = if (airplaneOn) 0 else if (mobileOn) 4 else 3,
@@ -223,12 +224,12 @@ class SystemController private constructor(context: Context) {
         }
     }
 
-    fun toggleFlashlight(): String? {
+    fun toggleFlashlight(): Int? {
         hapticTick()
         val id = torchCameraId ?: run {
             torchCameraId = findTorchCameraId()
             torchCameraId
-        } ?: return "Lanterna indisponível neste dispositivo"
+        } ?: return R.string.msg_torch_unavailable
 
         return try {
             val next = !_status.value.flashlightEnabled
@@ -236,7 +237,7 @@ class SystemController private constructor(context: Context) {
             _status.update { it.copy(flashlightEnabled = next) }
             null
         } catch (_: Exception) {
-            "Não foi possível alternar a lanterna"
+            R.string.msg_torch_error
         }
     }
 
@@ -407,14 +408,20 @@ class SystemController private constructor(context: Context) {
         return PermissionHelper.safeStart(appContext, calcIntent)
     }
 
-    fun triggerScreenshot(): Boolean {
+    fun triggerScreenshotDelayed(
+        onMissingAccessibility: () -> Unit,
+        delayMs: Long = 400L
+    ) {
         hapticTick()
         val service = PixelAccessibilityService.instance
-        if (service != null) {
-            return service.performScreenshot()
+        if (service == null) {
+            onMissingAccessibility()
+            PermissionHelper.openAccessibilitySettings(appContext)
+            return
         }
-        PermissionHelper.openAccessibilitySettings(appContext)
-        return false
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching { service.performScreenshot() }
+        }, delayMs)
     }
 
     fun triggerPowerDialog(): Boolean {

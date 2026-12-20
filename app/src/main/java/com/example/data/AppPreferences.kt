@@ -12,8 +12,7 @@ import kotlinx.coroutines.launch
 
 /**
  * SharedPreferences-backed reactive store with in-memory StateFlow cache.
- * All disk reads and writes execute safely on Dispatchers.IO inside runCatching
- * so the UI thread and overlay Service never block or crash.
+ * All disk reads/writes execute safely on Dispatchers.IO inside runCatching.
  */
 class AppPreferences private constructor(context: Context) {
 
@@ -35,12 +34,11 @@ class AppPreferences private constructor(context: Context) {
     }
 
     init {
-        ioScope.launch {
-            runCatching {
-                val p = getPrefs()
-                _state.value = readSnapshotFromDisk(p)
-                p.registerOnSharedPreferenceChangeListener(listener)
-            }
+        // Synchronously hydrate tiny boolean/language fields once to prevent onboarding/locale flicker
+        runCatching {
+            val p = getPrefs()
+            _state.value = readSnapshotFromDisk(p)
+            p.registerOnSharedPreferenceChangeListener(listener)
         }
     }
 
@@ -57,22 +55,24 @@ class AppPreferences private constructor(context: Context) {
             .coerceIn(0, ThemeMode.entries.lastIndex)
         val triggerOrdinal = prefs.getInt(KEY_TRIGGER_POSITION, TriggerPosition.FULL.ordinal)
             .coerceIn(0, TriggerPosition.entries.lastIndex)
-        val splashOrdinal = prefs.getInt(KEY_SPLASH_DURATION, SplashDurationOption.MEDIUM.ordinal)
-            .coerceIn(0, SplashDurationOption.entries.lastIndex)
+        val langOrdinal = prefs.getInt(KEY_APP_LANGUAGE, AppLanguage.SYSTEM.ordinal)
+            .coerceIn(0, AppLanguage.entries.lastIndex)
         val hasHex = prefs.contains(KEY_LAST_WALLPAPER_HEX)
         val layoutRaw = prefs.getString(KEY_TILE_LAYOUT, null)
         return AppPrefsSnapshot(
             activePaletteId = prefs.getString(KEY_PALETTE_ID, "lavanda_pixel") ?: "lavanda_pixel",
             dynamicWallpaperEnabled = prefs.getBoolean(KEY_DYNAMIC_WALLPAPER, true),
-            pauseAtLowBatteryEnabled = prefs.getBoolean(KEY_PAUSE_LOW_BATTERY, true),
-            gestureHeightDp = prefs.getInt(KEY_GESTURE_HEIGHT_DP, 36).coerceIn(28, 56),
+            amoledDeepBlack = prefs.getBoolean(KEY_AMOLED_DEEP_BLACK, false),
+            blockSystemShade = prefs.getBoolean(KEY_BLOCK_SYSTEM_SHADE, true),
+            isFirstLaunch = prefs.getBoolean(KEY_IS_FIRST_LAUNCH, true),
+            appLanguage = AppLanguage.entries[langOrdinal],
             triggerPosition = TriggerPosition.entries[triggerOrdinal],
             serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false),
             themeMode = ThemeMode.entries[themeOrdinal],
-            splashDuration = SplashDurationOption.entries[splashOrdinal],
             lastWallpaperHex = if (hasHex) prefs.getInt(KEY_LAST_WALLPAPER_HEX, 0x7E8CE0) else null,
             lastColorUpdateMillis = prefs.getLong(KEY_LAST_COLOR_UPDATE, 0L),
-            tileLayout = TileLayoutDefaults.deserialize(layoutRaw)
+            tileLayout = TileLayoutDefaults.deserialize(layoutRaw),
+            prefsLoaded = true
         )
     }
 
@@ -118,18 +118,34 @@ class AppPreferences private constructor(context: Context) {
         )
     }
 
-    fun setPauseAtLowBatteryEnabled(enabled: Boolean) {
+    fun setAmoledDeepBlack(enabled: Boolean) {
         updateAsync(
-            transform = { it.copy(pauseAtLowBatteryEnabled = enabled) },
-            persist = { putBoolean(KEY_PAUSE_LOW_BATTERY, enabled) }
+            transform = { it.copy(amoledDeepBlack = enabled) },
+            persist = { putBoolean(KEY_AMOLED_DEEP_BLACK, enabled) }
         )
     }
 
-    fun setGestureHeightDp(heightDp: Int) {
-        val clamped = heightDp.coerceIn(28, 56)
+    fun setBlockSystemShade(enabled: Boolean) {
         updateAsync(
-            transform = { it.copy(gestureHeightDp = clamped) },
-            persist = { putInt(KEY_GESTURE_HEIGHT_DP, clamped) }
+            transform = { it.copy(blockSystemShade = enabled) },
+            persist = { putBoolean(KEY_BLOCK_SYSTEM_SHADE, enabled) }
+        )
+    }
+
+    fun completeFirstLaunchLanguage(language: AppLanguage) {
+        updateAsync(
+            transform = { it.copy(appLanguage = language, isFirstLaunch = false) },
+            persist = {
+                putInt(KEY_APP_LANGUAGE, language.ordinal)
+                putBoolean(KEY_IS_FIRST_LAUNCH, false)
+            }
+        )
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        updateAsync(
+            transform = { it.copy(appLanguage = language) },
+            persist = { putInt(KEY_APP_LANGUAGE, language.ordinal) }
         )
     }
 
@@ -137,13 +153,6 @@ class AppPreferences private constructor(context: Context) {
         updateAsync(
             transform = { it.copy(triggerPosition = position) },
             persist = { putInt(KEY_TRIGGER_POSITION, position.ordinal) }
-        )
-    }
-
-    fun setSplashDuration(option: SplashDurationOption) {
-        updateAsync(
-            transform = { it.copy(splashDuration = option) },
-            persist = { putInt(KEY_SPLASH_DURATION, option.ordinal) }
         )
     }
 
@@ -189,15 +198,16 @@ class AppPreferences private constructor(context: Context) {
         private const val PREFS_NAME = "pixel_qs_control_prefs"
         private const val KEY_PALETTE_ID = "active_palette_id"
         private const val KEY_DYNAMIC_WALLPAPER = "dynamic_wallpaper_enabled"
-        private const val KEY_PAUSE_LOW_BATTERY = "pause_low_battery_enabled"
-        private const val KEY_GESTURE_HEIGHT_DP = "gesture_height_dp"
+        private const val KEY_AMOLED_DEEP_BLACK = "amoled_deep_black_manual"
+        private const val KEY_BLOCK_SYSTEM_SHADE = "block_system_shade"
+        private const val KEY_IS_FIRST_LAUNCH = "is_first_launch_v3"
+        private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_TRIGGER_POSITION = "trigger_position"
-        private const val KEY_SPLASH_DURATION = "splash_duration_option"
         private const val KEY_SERVICE_ENABLED = "service_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LAST_WALLPAPER_HEX = "last_wallpaper_hex"
         private const val KEY_LAST_COLOR_UPDATE = "last_color_update_ms"
-        private const val KEY_TILE_LAYOUT = "tile_layout_v2"
+        private const val KEY_TILE_LAYOUT = "tile_layout_v3_4x4"
 
         @Volatile
         private var instance: AppPreferences? = null

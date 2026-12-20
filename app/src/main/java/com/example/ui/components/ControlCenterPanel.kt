@@ -1,12 +1,12 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -89,13 +89,16 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.NotificationItem
 import com.example.data.RingerState
 import com.example.data.SystemStatus
 import com.example.data.TileId
+import com.example.data.TileLayoutDefaults
 import com.example.data.TilePlacement
 import com.example.system.PermissionHelper
 import com.example.system.SystemController
@@ -116,12 +119,12 @@ private data class ResolvedTileSpec(
 )
 
 /**
- * High-performance 60 fps Android 16 QPR1 2-Stage Control Center (v2.1):
- * - GPU-driven drag translationY & alpha via graphicsLayer (zero layout recomposition per frame)
- * - Fast tween(200ms, FastOutSlowInEasing) transitions, 0.dp shadow elevation
- * - Embedded in-tree TileQuickEditOverlayCard & PowerActionOverlayCard (zero AlertDialogs -> zero BadTokenException crashes)
- * - Clean rectangular brightness slider with zero percentage text
- * - Clean footer without redundant "Página X de Y" badge
+ * High-performance 60 fps Android 16 QPR1 2-Stage Control Center (v3.0 beta 2):
+ * - Up to 4x4 grid per page (4 columns x 4 rows)
+ * - GPU-driven drag translationY & alpha via graphicsLayer
+ * - Absorbs downward drags on Stage 2 so the native system shade never steals the gesture
+ * - Closes panel first and waits 400ms before firing Accessibility Screenshot
+ * - Embedded in-tree TileQuickEditOverlayCard & PowerActionOverlayCard (zero AlertDialogs)
  * - 100% solid opaque surfaces throughout
  */
 @Composable
@@ -142,7 +145,6 @@ fun ControlCenterOverlayHost(
     onClose: () -> Unit
 ) {
     val tokens = PixelQsThemeTokens.current
-    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -170,9 +172,7 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    val fastTween = remember(reducedMotion) {
-        if (reducedMotion) snap() else tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
-    }
+    val fastTween = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
 
     fun settleDrag() {
         scope.launch {
@@ -233,13 +233,21 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    val clockFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val dateFormatter = remember { SimpleDateFormat("EEE, d 'de' MMM", Locale("pt", "BR")) }
+    val activeLocale = Locale.getDefault()
+    val clockFormatter = remember(activeLocale) { SimpleDateFormat("HH:mm", activeLocale) }
+    val datePattern = remember(activeLocale) {
+        when {
+            activeLocale.language.startsWith("pt") -> "EEE, d 'de' MMM"
+            activeLocale.language.startsWith("es") -> "EEE, d 'de' MMM"
+            else -> "EEE, MMM d"
+        }
+    }
+    val dateFormatter = remember(datePattern, activeLocale) { SimpleDateFormat(datePattern, activeLocale) }
 
-    val clockText by remember(nowMillis) {
+    val clockText by remember(nowMillis, clockFormatter) {
         derivedStateOf { clockFormatter.format(Date(nowMillis)) }
     }
-    val dateText by remember(nowMillis) {
+    val dateText by remember(nowMillis, dateFormatter) {
         derivedStateOf {
             dateFormatter.format(Date(nowMillis)).replaceFirstChar { it.uppercase() }
         }
@@ -252,6 +260,10 @@ fun ControlCenterOverlayHost(
         derivedStateOf { Settings.System.canWrite(context) }
     }
 
+    val msgPageFull = stringResource(R.string.msg_page_full)
+    val msgLayoutRestored = stringResource(R.string.msg_layout_restored)
+    val msgMissingAccessShot = stringResource(R.string.msg_enable_access_shot)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -260,10 +272,14 @@ fun ControlCenterOverlayHost(
                 detectVerticalDragGestures(
                     onDragEnd = { settleDrag() },
                     onDragCancel = { settleDrag() },
-                    onVerticalDrag = { _, delta ->
+                    onVerticalDrag = { change, delta ->
+                        change.consume()
                         if (!editMode && editingTile == null && !showPowerCard) {
                             scope.launch {
-                                val next = (dragOffsetY.value + delta * 0.65f).coerceIn(-300f, 300f)
+                                // Absorb downward drag safely when already on Stage 2
+                                val maxDown = if (stage == 2) 90f else 300f
+                                val dampened = if (stage == 2 && delta > 0f) delta * 0.22f else delta * 0.65f
+                                val next = (dragOffsetY.value + dampened).coerceIn(-300f, maxDown)
                                 dragOffsetY.snapTo(next)
                             }
                         }
@@ -276,7 +292,6 @@ fun ControlCenterOverlayHost(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars))
                 .graphicsLayer {
-                    // Pure GPU transform — zero layout recomposition per finger drag frame
                     val offset = dragOffsetY.value
                     translationY = offset * 0.28f
                     alpha = (1f - (abs(offset) / 900f)).coerceIn(0.85f, 1f)
@@ -287,12 +302,8 @@ fun ControlCenterOverlayHost(
             AnimatedContent(
                 targetState = stage,
                 transitionSpec = {
-                    if (reducedMotion) {
-                        fadeIn(snap()) togetherWith fadeOut(snap())
-                    } else {
-                        fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(160, easing = FastOutSlowInEasing))
-                    }
+                    fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(160, easing = FastOutSlowInEasing))
                 },
                 label = "qs_stage_transition",
                 modifier = Modifier.weight(1f)
@@ -321,6 +332,7 @@ fun ControlCenterOverlayHost(
                         canWriteSettings = canWriteSettings,
                         editMode = editMode,
                         controller = controller,
+                        context = context,
                         onToggleEditMode = {
                             editMode = !editMode
                             if (!editMode) editingTile = null
@@ -328,26 +340,48 @@ fun ControlCenterOverlayHost(
                         onSelectTileForEdit = { editingTile = it },
                         onAddHiddenTile = { tileId, targetPage ->
                             runCatching {
-                                val maxOrder = tileLayout
+                                val currentItems = tileLayout
                                     .filter { it.page == targetPage && it.visible }
-                                    .maxOfOrNull { it.order } ?: -1
-                                val updated = tileLayout.map { item ->
-                                    if (item.id == tileId) item.copy(
-                                        visible = true,
-                                        page = targetPage,
-                                        order = maxOrder + 1
-                                    ) else item
+                                val maxOrder = currentItems.maxOfOrNull { it.order } ?: -1
+                                val candidate = currentItems + tileLayout.first { it.id == tileId }
+                                    .copy(visible = true, page = targetPage, order = maxOrder + 1)
+                                if (packTilesIntoRows(candidate).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
+                                    showFeedbackMessage = msgPageFull
+                                } else {
+                                    val updated = tileLayout.map { item ->
+                                        if (item.id == tileId) item.copy(
+                                            visible = true,
+                                            page = targetPage,
+                                            order = maxOrder + 1
+                                        ) else item
+                                    }
+                                    onUpdateTileLayout(updated)
                                 }
-                                onUpdateTileLayout(updated)
                             }
                         },
                         onResetTileLayout = {
                             runCatching {
                                 onResetTileLayout()
-                                showFeedbackMessage = "Layout padrão restaurado"
+                                showFeedbackMessage = msgLayoutRestored
                             }
                         },
                         onFeedback = { showFeedbackMessage = it },
+                        onScreenshotClick = {
+                            // Close Control Center FIRST, then fire screenshot after 400ms
+                            onClose()
+                            controller.triggerScreenshotDelayed(
+                                onMissingAccessibility = {
+                                    runCatching {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            msgMissingAccessShot,
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                delayMs = 400L
+                            )
+                        },
                         onRequestWriteSettings = { PermissionHelper.openWriteSettings(context) },
                         onOpenSettings = onOpenSettings,
                         onPowerPressed = {
@@ -408,7 +442,7 @@ fun ControlCenterOverlayHost(
             }
         }
 
-        // Embedded in-tree Quick Edit Card (zero new Android Window -> fixes overlay Service crash)
+        // Embedded in-tree Quick Edit Card (zero new Android Window -> prevents BadTokenException)
         AnimatedVisibility(
             visible = editingTile != null,
             enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
@@ -429,7 +463,14 @@ fun ControlCenterOverlayHost(
                             val updated = tileLayout.map { item ->
                                 if (item.id == target.id) item.copy(isLarge = !item.isLarge) else item
                             }
-                            onUpdateTileLayout(updated)
+                            val targetPageRows = packTilesIntoRows(
+                                updated.filter { it.page == target.page && it.visible }
+                            )
+                            if (targetPageRows.size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
+                                showFeedbackMessage = msgPageFull
+                            } else {
+                                onUpdateTileLayout(updated)
+                            }
                         }
                     },
                     onMoveBack = {
@@ -467,14 +508,18 @@ fun ControlCenterOverlayHost(
                     onMoveOtherPage = {
                         runCatching {
                             val destPage = if (target.page == 0) 1 else 0
-                            val maxOrder = tileLayout
-                                .filter { it.page == destPage && it.visible }
-                                .maxOfOrNull { it.order } ?: -1
-                            val updated = tileLayout.map { item ->
-                                if (item.id == target.id) item.copy(page = destPage, order = maxOrder + 1)
-                                else item
+                            val destItems = tileLayout.filter { it.page == destPage && it.visible }
+                            val maxOrder = destItems.maxOfOrNull { it.order } ?: -1
+                            val candidate = destItems + target.copy(page = destPage, order = maxOrder + 1)
+                            if (packTilesIntoRows(candidate).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
+                                showFeedbackMessage = msgPageFull
+                            } else {
+                                val updated = tileLayout.map { item ->
+                                    if (item.id == target.id) item.copy(page = destPage, order = maxOrder + 1)
+                                    else item
+                                }
+                                onUpdateTileLayout(updated)
                             }
-                            onUpdateTileLayout(updated)
                         }
                     },
                     onRemove = {
@@ -490,7 +535,7 @@ fun ControlCenterOverlayHost(
             }
         }
 
-        // Embedded in-tree Power Action Card (zero new Android Window)
+        // Embedded in-tree Power Action Card
         AnimatedVisibility(
             visible = showPowerCard,
             enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
@@ -520,6 +565,7 @@ private fun StageOneContent(
     onRequestNotificationAccess: () -> Unit
 ) {
     val tokens = PixelQsThemeTokens.current
+    val context = LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -553,7 +599,7 @@ private fun StageOneContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             ExpressiveCompactPill(
-                label = "Wi-Fi",
+                label = stringResource(R.string.tile_wifi),
                 icon = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
                 active = systemStatus.wifiEnabled,
                 onClick = { controller.openWifiPanel() },
@@ -561,7 +607,7 @@ private fun StageOneContent(
                 testTag = "stage1_wifi_pill"
             )
             ExpressiveCompactPill(
-                label = "Bluetooth",
+                label = stringResource(R.string.tile_bluetooth),
                 icon = if (systemStatus.bluetoothEnabled) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
                 active = systemStatus.bluetoothEnabled,
                 onClick = { controller.openBluetoothSettings() },
@@ -575,23 +621,23 @@ private fun StageOneContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             ExpressiveCompactPill(
-                label = "Não perturbe",
+                label = stringResource(R.string.tile_dnd_short),
                 icon = Icons.Rounded.DoNotDisturbOn,
                 active = systemStatus.dndEnabled,
                 onClick = {
                     val ok = controller.toggleDnd()
-                    if (!ok) onFeedback("Conceda acesso ao Não Perturbe")
+                    if (!ok) onFeedback(context.getString(R.string.msg_grant_dnd))
                 },
                 modifier = Modifier.weight(1f),
                 testTag = "stage1_dnd_pill"
             )
             ExpressiveCompactPill(
-                label = "Lanterna",
+                label = stringResource(R.string.tile_flashlight),
                 icon = if (systemStatus.flashlightEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
                 active = systemStatus.flashlightEnabled,
                 onClick = {
-                    val err = controller.toggleFlashlight()
-                    if (err != null) onFeedback(err)
+                    val errRes = controller.toggleFlashlight()
+                    if (errRes != null) onFeedback(context.getString(errRes))
                 },
                 modifier = Modifier.weight(1f),
                 testTag = "stage1_flash_pill"
@@ -622,17 +668,18 @@ private fun StageTwoContent(
     canWriteSettings: Boolean,
     editMode: Boolean,
     controller: SystemController,
+    context: Context,
     onToggleEditMode: () -> Unit,
     onSelectTileForEdit: (TilePlacement) -> Unit,
     onAddHiddenTile: (TileId, Int) -> Unit,
     onResetTileLayout: () -> Unit,
     onFeedback: (String) -> Unit,
+    onScreenshotClick: () -> Unit,
     onRequestWriteSettings: () -> Unit,
     onOpenSettings: () -> Unit,
     onPowerPressed: () -> Unit
 ) {
     val tokens = PixelQsThemeTokens.current
-    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val hiddenTiles by remember(tileLayout) {
         derivedStateOf { tileLayout.filter { !it.visible } }
@@ -667,9 +714,9 @@ private fun StageTwoContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // Pure Android 16 QPR1 rectangular brightness slider (16.dp outer, 4.dp inner, zero text)
+        // Android 16 QPR1 rectangular brightness slider (zero percentage text)
         ExpressiveBrightnessSlider(
             value = systemStatus.brightness,
             onValueChange = { value -> controller.setBrightness(value) },
@@ -679,6 +726,7 @@ private fun StageTwoContent(
 
         Spacer(modifier = Modifier.height(18.dp))
 
+        // 4x4 grid (4 columns x up to 4 rows per page)
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
@@ -691,7 +739,7 @@ private fun StageTwoContent(
                 derivedStateOf {
                     packTilesIntoRows(
                         tileLayout.filter { it.page == page && it.visible }.sortedBy { it.order }
-                    )
+                    ).take(TileLayoutDefaults.MAX_ROWS_PER_PAGE)
                 }
             }
 
@@ -709,7 +757,7 @@ private fun StageTwoContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Nenhum bloco nesta página",
+                            text = stringResource(R.string.tile_empty_page),
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.textSecondary
                         )
@@ -726,7 +774,9 @@ private fun StageTwoContent(
                                     id = placement.id,
                                     systemStatus = systemStatus,
                                     controller = controller,
-                                    onFeedback = onFeedback
+                                    context = context,
+                                    onFeedback = onFeedback,
+                                    onScreenshotClick = onScreenshotClick
                                 )
                                 val weightVal = if (placement.isLarge) 2f else 1f
                                 val clickHandler = {
@@ -740,7 +790,7 @@ private fun StageTwoContent(
                                         icon = spec.icon,
                                         active = spec.active,
                                         onClick = clickHandler,
-                                        height = 64.dp,
+                                        height = 68.dp,
                                         editMode = editMode,
                                         modifier = Modifier.weight(weightVal),
                                         testTag = "tile_${placement.id.name.lowercase()}"
@@ -751,15 +801,19 @@ private fun StageTwoContent(
                                         icon = spec.icon,
                                         active = spec.active,
                                         onClick = clickHandler,
-                                        height = 64.dp,
+                                        height = 68.dp,
                                         editMode = editMode,
                                         modifier = Modifier.weight(weightVal),
                                         testTag = "tile_${placement.id.name.lowercase()}"
                                     )
                                 }
                             }
-                            if (totalSpan < 4) {
-                                Spacer(modifier = Modifier.weight((4 - totalSpan).toFloat()))
+                            if (totalSpan < TileLayoutDefaults.COLS_PER_ROW) {
+                                Spacer(
+                                    modifier = Modifier.weight(
+                                        (TileLayoutDefaults.COLS_PER_ROW - totalSpan).toFloat()
+                                    )
+                                )
                             }
                         }
                     }
@@ -769,7 +823,6 @@ private fun StageTwoContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Visual dot/pill page indicator (••)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -779,7 +832,7 @@ private fun StageTwoContent(
                 val selected = pagerState.currentPage == idx
                 val dotWidth by animateDpAsState(
                     targetValue = if (selected) 20.dp else 8.dp,
-                    animationSpec = if (reducedMotion) snap() else tween(200, easing = FastOutSlowInEasing),
+                    animationSpec = tween(200, easing = FastOutSlowInEasing),
                     label = "pager_dot_w"
                 )
                 Box(
@@ -811,7 +864,6 @@ private fun StageTwoContent(
         Spacer(modifier = Modifier.weight(1f, fill = true))
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Clean footer: ONLY the 3 circular action buttons aligned right (no redundant "Página X de Y" badge)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -822,21 +874,21 @@ private fun StageTwoContent(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FooterActionCircle(
                     icon = Icons.Rounded.Edit,
-                    contentDescription = "Editar atalhos",
+                    contentDescription = stringResource(R.string.cd_edit_tiles),
                     active = editMode,
                     onClick = onToggleEditMode,
                     testTag = "footer_edit_button"
                 )
                 FooterActionCircle(
                     icon = Icons.Rounded.Settings,
-                    contentDescription = "Configurações",
+                    contentDescription = stringResource(R.string.cd_settings),
                     active = false,
                     onClick = onOpenSettings,
                     testTag = "footer_settings_button"
                 )
                 FooterActionCircle(
                     icon = Icons.Rounded.PowerSettingsNew,
-                    contentDescription = "Menu de energia",
+                    contentDescription = stringResource(R.string.cd_power_menu),
                     active = false,
                     onClick = onPowerPressed,
                     testTag = "footer_power_button"
@@ -850,69 +902,71 @@ private fun resolveTileSpec(
     id: TileId,
     systemStatus: SystemStatus,
     controller: SystemController,
-    onFeedback: (String) -> Unit
+    context: Context,
+    onFeedback: (String) -> Unit,
+    onScreenshotClick: () -> Unit
 ): ResolvedTileSpec = when (id) {
     TileId.WIFI -> ResolvedTileSpec(
-        title = "Wi-Fi",
-        subtitle = systemStatus.wifiLabel,
+        title = context.getString(R.string.tile_wifi),
+        subtitle = context.getString(if (systemStatus.wifiEnabled) R.string.state_connected else R.string.state_off),
         icon = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
         active = systemStatus.wifiEnabled,
         onClick = { controller.openWifiPanel() }
     )
     TileId.BLUETOOTH -> ResolvedTileSpec(
-        title = "Bluetooth",
-        subtitle = if (systemStatus.bluetoothEnabled) "Ativado" else "Desativado",
+        title = context.getString(R.string.tile_bluetooth),
+        subtitle = context.getString(if (systemStatus.bluetoothEnabled) R.string.state_on else R.string.state_off),
         icon = if (systemStatus.bluetoothEnabled) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
         active = systemStatus.bluetoothEnabled,
         onClick = { controller.openBluetoothSettings() }
     )
     TileId.FLASHLIGHT -> ResolvedTileSpec(
-        title = "Lanterna",
-        subtitle = if (systemStatus.flashlightEnabled) "Ligada" else "Desligada",
+        title = context.getString(R.string.tile_flashlight),
+        subtitle = context.getString(if (systemStatus.flashlightEnabled) R.string.state_on else R.string.state_off),
         icon = if (systemStatus.flashlightEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
         active = systemStatus.flashlightEnabled,
         onClick = {
-            val err = controller.toggleFlashlight()
-            if (err != null) onFeedback(err)
+            val errRes = controller.toggleFlashlight()
+            if (errRes != null) onFeedback(context.getString(errRes))
         }
     )
     TileId.MOBILE_DATA -> ResolvedTileSpec(
-        title = "Dados móveis",
-        subtitle = if (systemStatus.mobileDataEnabled) "Conectado" else "Desativado",
+        title = context.getString(R.string.tile_mobile_data),
+        subtitle = context.getString(if (systemStatus.mobileDataEnabled) R.string.state_connected else R.string.state_off),
         icon = if (systemStatus.mobileDataEnabled) Icons.Rounded.SignalCellular4Bar else Icons.Rounded.SignalCellularOff,
         active = systemStatus.mobileDataEnabled,
         onClick = { controller.openMobileDataPanel() }
     )
     TileId.DND -> ResolvedTileSpec(
-        title = "Não perturbe",
-        subtitle = if (systemStatus.dndEnabled) "Ativado" else "Desativado",
+        title = context.getString(R.string.tile_dnd),
+        subtitle = context.getString(if (systemStatus.dndEnabled) R.string.state_on else R.string.state_off),
         icon = Icons.Rounded.DoNotDisturbOn,
         active = systemStatus.dndEnabled,
         onClick = {
             val ok = controller.toggleDnd()
-            if (!ok) onFeedback("Conceda acesso ao Não Perturbe")
+            if (!ok) onFeedback(context.getString(R.string.msg_grant_dnd))
         }
     )
     TileId.AIRPLANE -> ResolvedTileSpec(
-        title = "Modo avião",
-        subtitle = if (systemStatus.airplaneModeEnabled) "Ativado" else "Desativado",
+        title = context.getString(R.string.tile_airplane),
+        subtitle = context.getString(if (systemStatus.airplaneModeEnabled) R.string.state_on else R.string.state_off),
         icon = Icons.Rounded.AirplanemodeActive,
         active = systemStatus.airplaneModeEnabled,
         onClick = { controller.openAirplaneSettings() }
     )
     TileId.AUTO_ROTATE -> ResolvedTileSpec(
-        title = "Rotação",
-        subtitle = if (systemStatus.autoRotateEnabled) "Automática" else "Travada",
+        title = context.getString(R.string.tile_rotate),
+        subtitle = context.getString(if (systemStatus.autoRotateEnabled) R.string.state_auto else R.string.state_locked),
         icon = Icons.Rounded.ScreenRotation,
         active = systemStatus.autoRotateEnabled,
         onClick = {
             val ok = controller.toggleAutoRotate()
-            if (!ok) onFeedback("Permita Modificar configurações")
+            if (!ok) onFeedback(context.getString(R.string.msg_grant_write))
         }
     )
     TileId.RINGER -> ResolvedTileSpec(
-        title = systemStatus.ringerMode.label,
-        subtitle = systemStatus.ringerMode.subtitle,
+        title = context.getString(systemStatus.ringerMode.labelRes),
+        subtitle = context.getString(systemStatus.ringerMode.subtitleRes),
         icon = when (systemStatus.ringerMode) {
             RingerState.NORMAL -> Icons.Rounded.NotificationsActive
             RingerState.VIBRATE -> Icons.Rounded.Vibration
@@ -921,72 +975,69 @@ private fun resolveTileSpec(
         active = systemStatus.ringerMode != RingerState.SILENT,
         onClick = {
             val mode = controller.cycleRingerMode()
-            onFeedback("Áudio: ${mode.label}")
+            onFeedback(context.getString(R.string.msg_audio_fmt, context.getString(mode.labelRes)))
         }
     )
     TileId.LOCATION -> ResolvedTileSpec(
-        title = "Localização",
-        subtitle = if (systemStatus.locationEnabled) "Ativado" else "Desativado",
+        title = context.getString(R.string.tile_location),
+        subtitle = context.getString(if (systemStatus.locationEnabled) R.string.state_on else R.string.state_off),
         icon = if (systemStatus.locationEnabled) Icons.Rounded.LocationOn else Icons.Rounded.LocationOff,
         active = systemStatus.locationEnabled,
         onClick = { controller.openLocationSettings() }
     )
     TileId.HOTSPOT -> ResolvedTileSpec(
-        title = "Roteador",
-        subtitle = "Ponto de acesso",
+        title = context.getString(R.string.tile_hotspot),
+        subtitle = context.getString(R.string.state_hotspot_sub),
         icon = Icons.Rounded.WifiTethering,
         active = false,
         onClick = { controller.openHotspotSettings() }
     )
     TileId.BATTERY_SAVER -> ResolvedTileSpec(
-        title = "Economia",
-        subtitle = if (systemStatus.batterySaverEnabled) "Ativada" else "Desativada",
+        title = context.getString(R.string.tile_battery_saver),
+        subtitle = context.getString(if (systemStatus.batterySaverEnabled) R.string.state_on else R.string.state_off),
         icon = Icons.Rounded.BatterySaver,
         active = systemStatus.batterySaverEnabled,
         onClick = { controller.openBatterySaverSettings() }
     )
     TileId.SCREENSHOT -> ResolvedTileSpec(
-        title = "Captura",
-        subtitle = "Capturar tela",
+        title = context.getString(R.string.tile_screenshot),
+        subtitle = context.getString(R.string.state_take_shot),
         icon = Icons.Rounded.Screenshot,
         active = false,
-        onClick = {
-            val ok = controller.triggerScreenshot()
-            if (!ok) onFeedback("Ative Acessibilidade para capturar tela")
-        }
+        onClick = onScreenshotClick
     )
     TileId.CAFFEINE -> ResolvedTileSpec(
-        title = "Cafeína",
-        subtitle = if (systemStatus.caffeineEnabled) "Tela ligada" else "Desativado",
+        title = context.getString(R.string.tile_caffeine),
+        subtitle = context.getString(if (systemStatus.caffeineEnabled) R.string.state_screen_on else R.string.state_off),
         icon = Icons.Rounded.Coffee,
         active = systemStatus.caffeineEnabled,
         onClick = {
             val active = controller.toggleCaffeine()
-            onFeedback(if (active) "Cafeína ativa (30 min)" else "Cafeína desativada")
+            onFeedback(context.getString(if (active) R.string.msg_caffeine_on else R.string.msg_caffeine_off))
         }
     )
     TileId.PRIVATE_DNS -> ResolvedTileSpec(
-        title = "DNS Privado",
-        subtitle = "ADNS • Rede",
+        title = context.getString(R.string.tile_private_dns),
+        subtitle = context.getString(R.string.state_dns_sub),
         icon = Icons.Rounded.Dns,
         active = false,
         onClick = { controller.openPrivateDnsSettings() }
     )
     TileId.COLOR_INVERSION -> ResolvedTileSpec(
-        title = "Inversão",
-        subtitle = if (systemStatus.colorInversionEnabled) "Ativada" else "Desativada",
+        title = context.getString(R.string.tile_color_inversion),
+        subtitle = context.getString(if (systemStatus.colorInversionEnabled) R.string.state_on else R.string.state_off),
         icon = Icons.Rounded.InvertColors,
         active = systemStatus.colorInversionEnabled,
         onClick = { controller.openColorInversionSettings() }
     )
     TileId.CALCULATOR -> ResolvedTileSpec(
-        title = "Calculadora",
-        subtitle = "Abrir app",
+        title = context.getString(R.string.tile_calculator),
+        subtitle = context.getString(R.string.state_open_app),
         icon = Icons.Rounded.Calculate,
         active = false,
         onClick = {
             if (!controller.openCalculator()) {
-                onFeedback("Calculadora não encontrada")
+                onFeedback(context.getString(R.string.msg_calc_missing))
             }
         }
     )
@@ -998,33 +1049,34 @@ private fun StatusCluster(
     showCarrier: Boolean
 ) {
     val tokens = PixelQsThemeTokens.current
+    val carrierText = systemStatus.carrierName.ifBlank { stringResource(R.string.carrier_fallback) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (showCarrier) {
             Text(
-                text = systemStatus.carrierName,
+                text = carrierText,
                 style = MaterialTheme.typography.labelMedium,
                 color = tokens.textSecondary
             )
         }
         Icon(
             imageVector = if (systemStatus.airplaneModeEnabled) Icons.Rounded.SignalCellularOff else Icons.Rounded.SignalCellular4Bar,
-            contentDescription = "Sinal",
+            contentDescription = stringResource(R.string.cd_signal),
             tint = tokens.textPrimary,
             modifier = Modifier.size(16.dp)
         )
         Icon(
             imageVector = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-            contentDescription = "Wi-Fi",
+            contentDescription = stringResource(R.string.tile_wifi),
             tint = tokens.textPrimary,
             modifier = Modifier.size(16.dp)
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = if (systemStatus.battery.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
-                contentDescription = "Bateria",
+                contentDescription = stringResource(R.string.cd_battery),
                 tint = tokens.textPrimary,
                 modifier = Modifier.size(17.dp)
             )

@@ -16,12 +16,6 @@ val LocalExpressiveTokens = staticCompositionLocalOf {
     ExpressiveColorDatabase.defaultPalette.light
 }
 
-/**
- * When battery is <= 20% and not charging (with battery-saver rule enabled),
- * animations are reduced and AMOLED pure black (#000000) background is activated.
- */
-val LocalReducedMotion = staticCompositionLocalOf { false }
-
 val PixelShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(22.dp),
@@ -38,12 +32,12 @@ private val AmoledTileInactive = Color(0xFF202025)
 fun PixelQsTheme(
     palette: ExpressivePalette = ExpressiveColorDatabase.defaultPalette,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    amoledLowBatteryMode: Boolean = false,
+    amoledDeepBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val effectiveDark = darkTheme || amoledLowBatteryMode
-    val baseTokens = palette.tokens(effectiveDark)
-    val tokens = if (amoledLowBatteryMode) {
+    val baseTokens = palette.tokens(darkTheme)
+    // Pure #000000 AMOLED applies ONLY when darkTheme is active AND manual switch is enabled
+    val tokens = if (darkTheme && amoledDeepBlack) {
         baseTokens.copy(
             panelBackground = AmoledBlack,
             surfaceCard = AmoledCard,
@@ -57,7 +51,7 @@ fun PixelQsTheme(
         baseTokens
     }
 
-    val colorScheme = if (effectiveDark) {
+    val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = tokens.accentPrimary,
             onPrimary = tokens.onAccentPrimary,
@@ -99,10 +93,7 @@ fun PixelQsTheme(
         )
     }
 
-    CompositionLocalProvider(
-        LocalExpressiveTokens provides tokens,
-        LocalReducedMotion provides amoledLowBatteryMode
-    ) {
+    CompositionLocalProvider(LocalExpressiveTokens provides tokens) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = PixelTypography,
@@ -115,7 +106,4 @@ fun PixelQsTheme(
 object PixelQsThemeTokens {
     val current: ExpressiveColorTokens
         @Composable get() = LocalExpressiveTokens.current
-
-    val reducedMotion: Boolean
-        @Composable get() = LocalReducedMotion.current
 }

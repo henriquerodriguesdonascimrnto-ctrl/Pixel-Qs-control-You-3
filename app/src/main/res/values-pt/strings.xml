@@ -1,0 +1,172 @@
+<resources>
+    <string name="app_name">Pixel Qs control You 3</string>
+    <string name="app_subtitle">Central em 2 estágios • Material 3 Expressive</string>
+    <string name="splash_version">v3.0 beta 2</string>
+
+    <!-- Serviço e Acessibilidade -->
+    <string name="service_notification_channel_name">Serviço Pixel Qs</string>
+    <string name="service_notification_channel_desc">Mantém o gesto da barra de status sempre ativo em segundo plano.</string>
+    <string name="service_notification_text">Pixel Qs control You 3 ativo • Toque para configurar</string>
+    <string name="accessibility_service_label">Pixel Qs control You 3</string>
+    <string name="accessibility_service_description">Opcional: bloqueia a barra nativa quando ativado, tira captura de tela limpa e abre o menu de energia.</string>
+
+    <!-- Idioma -->
+    <string name="lang_onboarding_title">Escolha seu idioma</string>
+    <string name="lang_onboarding_subtitle">Você pode alterar isso a qualquer momento nas Configurações.</string>
+    <string name="lang_system_default">Padrão do sistema</string>
+    <string name="lang_system_default_fmt">Padrão do sistema (%1$s)</string>
+    <string name="lang_english">English</string>
+    <string name="lang_portuguese">Português</string>
+    <string name="lang_spanish">Español</string>
+    <string name="lang_confirm_button">Continuar</string>
+    <string name="settings_language_title">Idioma</string>
+    <string name="settings_language_subtitle">Escolha o idioma do app e da Central</string>
+
+    <!-- Tela Inicial -->
+    <string name="home_settings_cd">Abrir configurações</string>
+    <string name="home_service_active">Serviço persistente ativo</string>
+    <string name="home_service_inactive">Ativar central de controle</string>
+    <string name="home_service_active_desc">Gesto na barra de status (%1$s • %2$ddp) ativo</string>
+    <string name="home_service_inactive_desc">Toque para iniciar o serviço em segundo plano</string>
+    <string name="home_block_warning">Aviso: Enquanto a central estiver ativa com o bloqueio ativado, a barra de notificações original do sistema não poderá ser aberta. Você pode alterar isso a qualquer momento nas Configurações do app.</string>
+    <string name="home_preview_button">Abrir prévia da Central (2 puxadas)</string>
+    <string name="home_permissions_title">Permissões necessárias</string>
+    <string name="perm_overlay_title">Sobrepor a outros apps</string>
+    <string name="perm_overlay_desc">Permite a barra de gesto e a central sobre qualquer tela</string>
+    <string name="perm_write_title">Modificar configurações</string>
+    <string name="perm_write_desc">Controla brilho real da tela e rotação automática</string>
+    <string name="perm_notif_title">Acesso às notificações</string>
+    <string name="perm_notif_desc">Exibe, abre e dispensa notificações reais no Estágio 1</string>
+    <string name="perm_wallpaper_title">Armazenamento / Papel de parede</string>
+    <string name="perm_wallpaper_desc_ok">Leitura automática ativa • Toque para escolher imagem</string>
+    <string name="perm_wallpaper_desc_pick">Toque para selecionar imagem do papel de parede</string>
+    <string name="perm_access_title">Acessibilidade (Opcional)</string>
+    <string name="perm_access_desc">Bloqueia a barra original, captura tela e menu energia</string>
+    <string name="perm_granted_cd">Concedida</string>
+    <string name="perm_pending_cd">Pendente</string>
+
+    <!-- Configurações -->
+    <string name="settings_title">Configurações</string>
+    <string name="settings_back_cd">Voltar</string>
+    <string name="settings_new_badge">NOVO v3.0</string>
+    <string name="settings_dynamic_wp_title">Cor Dinâmica Automática (Wallpaper)</string>
+    <string name="settings_dynamic_wp_desc">Extrai a cor dominante (64×64px) ao trocar o papel de parede</string>
+    <string name="settings_block_shade_title">Bloquear central original do sistema</string>
+    <string name="settings_block_shade_desc">Impede que a barra de notificações nativa do Android abra no lugar ou por cima desta central (recomendado)</string>
+    <string name="settings_refresh_wp">Atualizar wallpaper</string>
+    <string name="settings_pick_image">Imagem</string>
+    <string name="settings_trigger_title">Posição da barra de gatilho</string>
+    <string name="settings_trigger_desc">Altura exata da barra de status do sistema (%1$ddp). Fica exatamente por cima sem descer.</string>
+    <string name="trigger_full">Largura total</string>
+    <string name="trigger_left">Lado esquerdo 50%</string>
+    <string name="trigger_right">Lado direito 50%</string>
+    <string name="trigger_full_short">Total</string>
+    <string name="trigger_left_short">Esquerda</string>
+    <string name="trigger_right_short">Direita</string>
+    <string name="settings_appearance_title">Aparência sólida</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="settings_amoled_title">Preto profundo (AMOLED)</string>
+    <string name="settings_amoled_desc">Usa preto puro (#000000) no tema escuro para telas OLED/AMOLED (funciona em qualquer nível de bateria)</string>
+    <string name="settings_palettes_title">24 Paletas Pastéis Sólidas</string>
+    <string name="settings_palettes_hint">Toque p/ aplicar</string>
+
+    <!-- Central e Notificações -->
+    <string name="notif_header">Notificações</string>
+    <string name="notif_header_count">Notificações (%1$d)</string>
+    <string name="notif_clear_all">Limpar tudo</string>
+    <string name="notif_access_off_title">Acesso às notificações desativado</string>
+    <string name="notif_access_off_desc">Conceda permissão para ver, abrir e dispensar notificações reais aqui.</string>
+    <string name="notif_grant_button">Conceder acesso</string>
+    <string name="notif_empty_title">Tudo limpo por aqui</string>
+    <string name="notif_empty_desc">Novas notificações aparecerão aqui em cartões sólidos clicáveis.</string>
+    <string name="notif_now">agora</string>
+    <string name="notif_min_fmt">%1$d min</string>
+    <string name="notif_dismiss_cd">Dispensar notificação</string>
+    <string name="carrier_fallback">Operadora</string>
+    <string name="brightness_cd">Brilho da tela</string>
+    <string name="state_on">Ativado</string>
+    <string name="state_off">Desativado</string>
+    <string name="state_connected">Conectado</string>
+    <string name="state_locked">Travada</string>
+    <string name="state_auto">Automática</string>
+    <string name="state_screen_on">Tela ligada</string>
+    <string name="state_open_app">Abrir app</string>
+    <string name="state_take_shot">Capturar tela</string>
+    <string name="state_hotspot_sub">Ponto de acesso</string>
+    <string name="state_dns_sub">ADNS • Rede</string>
+
+    <!-- Títulos dos Atalhos -->
+    <string name="tile_wifi">Wi-Fi</string>
+    <string name="tile_bluetooth">Bluetooth</string>
+    <string name="tile_flashlight">Lanterna</string>
+    <string name="tile_mobile_data">Dados móveis</string>
+    <string name="tile_dnd">Não perturbe</string>
+    <string name="tile_dnd_short">Não perturbe</string>
+    <string name="tile_airplane">Modo avião</string>
+    <string name="tile_rotate">Rotação</string>
+    <string name="tile_ringer_normal">Som</string>
+    <string name="tile_ringer_normal_sub">Toque ativo</string>
+    <string name="tile_ringer_vibrate">Vibração</string>
+    <string name="tile_ringer_vibrate_sub">Só vibrar</string>
+    <string name="tile_ringer_silent">Silencioso</string>
+    <string name="tile_ringer_silent_sub">Sem som</string>
+    <string name="tile_location">Localização</string>
+    <string name="tile_hotspot">Roteador</string>
+    <string name="tile_battery_saver">Economia</string>
+    <string name="tile_screenshot">Captura</string>
+    <string name="tile_caffeine">Cafeína</string>
+    <string name="tile_private_dns">DNS Privado</string>
+    <string name="tile_color_inversion">Inversão</string>
+    <string name="tile_calculator">Calculadora</string>
+    <string name="tile_empty_page">Nenhum bloco nesta página</string>
+
+    <!-- Rodapé / Modo de Edição / Feedback -->
+    <string name="cd_edit_tiles">Editar atalhos</string>
+    <string name="cd_settings">Configurações</string>
+    <string name="cd_power_menu">Menu de energia</string>
+    <string name="cd_signal">Sinal</string>
+    <string name="cd_battery">Bateria</string>
+    <string name="edit_title_fmt">Editar: %1$s</string>
+    <string name="edit_toggle_size">Alternar tamanho (Grande 2x1 / Pequeno 1x1)</string>
+    <string name="edit_size_to_small">Atual: Grande (2 colunas) → mudar para Pequeno (1x1)</string>
+    <string name="edit_size_to_large">Atual: Pequeno (1 coluna) → mudar para Grande (2x1)</string>
+    <string name="edit_left">Esquerda</string>
+    <string name="edit_right">Direita</string>
+    <string name="edit_move_page_fmt">Mover para Página %1$d</string>
+    <string name="edit_move_page_desc">Transfere este atalho entre a Página 1 e a Página 2 (grade 4x4)</string>
+    <string name="edit_remove">Remover da grade</string>
+    <string name="edit_remove_desc">Move para a gaveta inferior (pode readicionar depois)</string>
+    <string name="edit_close_options">Fechar opções</string>
+    <string name="edit_banner">Modo de Edição • Toque em qualquer bloco (até 4x4 por página)</string>
+    <string name="edit_available_fmt">Blocos disponíveis (toque p/ adicionar na Página %1$d):</string>
+    <string name="edit_all_visible">Todos os 16 blocos estão visíveis na grade.</string>
+    <string name="edit_restore">Restaurar</string>
+    <string name="edit_done">Concluir</string>
+    <string name="power_title">Menu de Energia</string>
+    <string name="power_desc">Para abrir o menu nativo de desligar e reiniciar diretamente da central, ative o serviço opcional de Acessibilidade nas configurações.</string>
+    <string name="power_enable_access">Ativar Acessibilidade</string>
+    <string name="action_close">Fechar</string>
+
+    <!-- Mensagens -->
+    <string name="msg_grant_overlay">Conceda \"Sobrepor a outros apps\" para ativar o serviço.</string>
+    <string name="msg_service_started">Serviço persistente ativado!</string>
+    <string name="msg_service_stopped">Serviço desativado.</string>
+    <string name="msg_wp_updated">Paleta atualizada pelo papel de parede!</string>
+    <string name="msg_wp_blocked">O sistema restringiu a leitura direta. Escolha uma imagem para extrair.</string>
+    <string name="msg_wp_picker_ok">Paleta extraída da imagem selecionada!</string>
+    <string name="msg_wp_failed">Não foi possível ler o papel de parede agora.</string>
+    <string name="msg_wp_picker_err">Erro ao processar imagem.</string>
+    <string name="msg_layout_restored">Layout padrão 4x4 restaurado</string>
+    <string name="msg_page_full">Esta página está cheia (máx. 4x4)</string>
+    <string name="msg_grant_dnd">Conceda acesso ao Não Perturbe</string>
+    <string name="msg_grant_write">Permita Modificar configurações</string>
+    <string name="msg_audio_fmt">Áudio: %1$s</string>
+    <string name="msg_enable_access_shot">Ative Acessibilidade para capturar tela</string>
+    <string name="msg_caffeine_on">Cafeína ativa (30 min)</string>
+    <string name="msg_caffeine_off">Cafeína desativada</string>
+    <string name="msg_calc_missing">Calculadora não encontrada</string>
+    <string name="msg_torch_unavailable">Lanterna indisponível neste dispositivo</string>
+    <string name="msg_torch_error">Não foi possível alternar a lanterna</string>
+</resources>

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -29,15 +30,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -45,6 +49,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.AppLanguage
+import com.example.data.LocaleHelper
 import com.example.data.ThemeMode
 import com.example.service.PixelNotificationListener
 import com.example.system.PermissionHelper
@@ -52,6 +58,7 @@ import com.example.ui.AppViewModel
 import com.example.ui.components.ControlCenterOverlayHost
 import com.example.ui.components.ExpressiveSplashScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LanguageOnboardingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ExpressiveColorDatabase
 import com.example.ui.theme.PixelQsTheme
@@ -61,6 +68,16 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: AppViewModel by viewModels()
     private var openSettingsRequest = mutableStateOf(false)
+
+    override fun attachBaseContext(newBase: Context) {
+        val savedLanguage = runCatching {
+            val prefs = newBase.getSharedPreferences("pixel_qs_control_prefs", Context.MODE_PRIVATE)
+            val ordinal = prefs.getInt("app_language", AppLanguage.SYSTEM.ordinal)
+                .coerceIn(0, AppLanguage.entries.lastIndex)
+            AppLanguage.entries[ordinal]
+        }.getOrDefault(AppLanguage.SYSTEM)
+        super.attachBaseContext(LocaleHelper.wrapContext(newBase, savedLanguage))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,11 +90,14 @@ class MainActivity : ComponentActivity() {
             val prefs by viewModel.prefsState.collectAsState()
             val serviceRunning by viewModel.serviceRunning.collectAsState()
             val systemStatus by viewModel.systemStatus.collectAsState()
-            val battery by viewModel.batteryState.collectAsState()
             val permissions by viewModel.permissions.collectAsState()
             val notifications by viewModel.notifications.collectAsState()
             val wallpaperAccessible by viewModel.wallpaperAccessible.collectAsState()
-            val banner by viewModel.statusBanner.collectAsState()
+            val bannerRes by viewModel.statusBannerRes.collectAsState()
+
+            val localizedContext = remember(prefs.appLanguage) {
+                LocaleHelper.wrapContext(this@MainActivity, prefs.appLanguage)
+            }
 
             val palette = ExpressiveColorDatabase.getById(prefs.activePaletteId)
             val darkTheme = when (prefs.themeMode) {
@@ -85,14 +105,13 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            val amoledLowBattery = prefs.pauseAtLowBatteryEnabled && battery.isLowAndNotCharging
 
             var showSplash by remember { mutableStateOf(true) }
             var currentScreen by remember { mutableStateOf(AppScreen.HOME) }
             var showInAppPanel by remember { mutableStateOf(false) }
             val snackbarHostState = remember { SnackbarHostState() }
 
-            // Hide native status bar while in-app Control Center is open; restore on close
+            // Hide native status bar while in-app Control Center preview is open; restore on close
             DisposableEffect(showInAppPanel) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 if (showInAppPanel) {
@@ -127,9 +146,9 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            LaunchedEffect(banner) {
-                val message = banner ?: return@LaunchedEffect
-                snackbarHostState.showSnackbar(message)
+            LaunchedEffect(bannerRes, localizedContext) {
+                val resId = bannerRes ?: return@LaunchedEffect
+                snackbarHostState.showSnackbar(localizedContext.getString(resId))
                 viewModel.clearBanner()
             }
 
@@ -147,179 +166,182 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            PixelQsTheme(
-                palette = palette,
-                darkTheme = darkTheme,
-                amoledLowBatteryMode = amoledLowBattery
-            ) {
-                val tokens = PixelQsThemeTokens.current
-                val reducedMotion = PixelQsThemeTokens.reducedMotion
+            CompositionLocalProvider(LocalContext provides localizedContext) {
+                key(prefs.appLanguage) {
+                    PixelQsTheme(
+                        palette = palette,
+                        darkTheme = darkTheme,
+                        amoledDeepBlack = prefs.amoledDeepBlack
+                    ) {
+                        val tokens = PixelQsThemeTokens.current
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(tokens.panelBackground)
-                ) {
-                    AnimatedContent(
-                        targetState = currentScreen,
-                        transitionSpec = {
-                            if (reducedMotion) {
-                                fadeIn(snap()) togetherWith fadeOut(snap())
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(tokens.panelBackground)
+                        ) {
+                            if (prefs.isFirstLaunch && !showSplash) {
+                                LanguageOnboardingScreen(
+                                    initialSelection = prefs.appLanguage,
+                                    onConfirm = { chosen ->
+                                        viewModel.completeFirstLaunchLanguage(chosen)
+                                    }
+                                )
                             } else {
-                                fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
-                                    fadeOut(tween(160, easing = FastOutSlowInEasing))
+                                AnimatedContent(
+                                    targetState = currentScreen,
+                                    transitionSpec = {
+                                        fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
+                                            fadeOut(tween(160, easing = FastOutSlowInEasing))
+                                    },
+                                    label = "screen_nav"
+                                ) { screen ->
+                                    when (screen) {
+                                        AppScreen.HOME -> {
+                                            HomeScreen(
+                                                prefs = prefs,
+                                                serviceRunning = serviceRunning,
+                                                permissions = permissions,
+                                                wallpaperAccessible = wallpaperAccessible,
+                                                onToggleService = { enabled ->
+                                                    viewModel.setServiceEnabled(enabled)
+                                                },
+                                                onOpenSettings = {
+                                                    currentScreen = AppScreen.SETTINGS
+                                                },
+                                                onOpenPreview = {
+                                                    viewModel.controller.dismissNativeShade()
+                                                    viewModel.refreshAll()
+                                                    showInAppPanel = true
+                                                },
+                                                onGrantOverlay = {
+                                                    PermissionHelper.openOverlaySettings(this@MainActivity)
+                                                },
+                                                onGrantWriteSettings = {
+                                                    PermissionHelper.openWriteSettings(this@MainActivity)
+                                                },
+                                                onGrantNotifications = {
+                                                    PermissionHelper.openNotificationListenerSettings(this@MainActivity)
+                                                },
+                                                onPickWallpaperImage = launchPhotoPicker,
+                                                onGrantAccessibility = {
+                                                    PermissionHelper.openAccessibilitySettings(this@MainActivity)
+                                                }
+                                            )
+                                        }
+
+                                        AppScreen.SETTINGS -> {
+                                            SettingsScreen(
+                                                prefs = prefs,
+                                                onBack = { currentScreen = AppScreen.HOME },
+                                                onToggleDynamicWallpaper = {
+                                                    viewModel.setDynamicWallpaperEnabled(it)
+                                                },
+                                                onToggleAmoledDeepBlack = {
+                                                    viewModel.setAmoledDeepBlack(it)
+                                                },
+                                                onToggleBlockSystemShade = {
+                                                    viewModel.setBlockSystemShade(it)
+                                                },
+                                                onChangeLanguage = {
+                                                    viewModel.setAppLanguage(it)
+                                                },
+                                                onChangeThemeMode = {
+                                                    viewModel.setThemeMode(it)
+                                                },
+                                                onSelectPalette = {
+                                                    viewModel.selectPaletteManually(it)
+                                                },
+                                                onChangeTriggerPosition = {
+                                                    viewModel.setTriggerPosition(it)
+                                                },
+                                                onRefreshWallpaperNow = {
+                                                    viewModel.extractWallpaperColors(showToast = true)
+                                                },
+                                                onPickWallpaperImage = launchPhotoPicker
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        },
-                        label = "screen_nav"
-                    ) { screen ->
-                        when (screen) {
-                            AppScreen.HOME -> {
-                                HomeScreen(
-                                    prefs = prefs,
-                                    serviceRunning = serviceRunning,
-                                    battery = battery,
-                                    permissions = permissions,
-                                    wallpaperAccessible = wallpaperAccessible,
-                                    onToggleService = { enabled ->
-                                        viewModel.setServiceEnabled(enabled)
+
+                            // Live in-app Control Center preview
+                            AnimatedVisibility(
+                                visible = showInAppPanel,
+                                enter = slideInVertically(
+                                    initialOffsetY = { -it },
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                ) + fadeIn(tween(180)),
+                                exit = slideOutVertically(
+                                    targetOffsetY = { -it },
+                                    animationSpec = tween(190, easing = FastOutSlowInEasing)
+                                ) + fadeOut(tween(150))
+                            ) {
+                                BackHandler(enabled = showInAppPanel) {
+                                    showInAppPanel = false
+                                }
+                                ControlCenterOverlayHost(
+                                    systemStatus = systemStatus,
+                                    notifications = notifications,
+                                    tileLayout = prefs.tileLayout,
+                                    controller = viewModel.controller,
+                                    initialStage = 1,
+                                    onUpdateTileLayout = { updated ->
+                                        viewModel.updateTileLayout(updated)
+                                    },
+                                    onResetTileLayout = {
+                                        viewModel.resetTileLayout()
                                     },
                                     onOpenSettings = {
+                                        showInAppPanel = false
                                         currentScreen = AppScreen.SETTINGS
                                     },
-                                    onOpenPreview = {
-                                        viewModel.controller.dismissNativeShade()
-                                        viewModel.refreshAll()
-                                        showInAppPanel = true
+                                    onNotificationClick = { item ->
+                                        showInAppPanel = false
+                                        PixelNotificationListener.openNotification(this@MainActivity, item)
                                     },
-                                    onGrantOverlay = {
-                                        PermissionHelper.openOverlaySettings(this@MainActivity)
+                                    onDismissNotification = { key ->
+                                        PixelNotificationListener.instance?.dismissNotification(key)
                                     },
-                                    onGrantWriteSettings = {
-                                        PermissionHelper.openWriteSettings(this@MainActivity)
+                                    onClearAllNotifications = {
+                                        PixelNotificationListener.instance?.clearAllNotifications()
                                     },
-                                    onGrantNotifications = {
+                                    onRequestNotificationAccess = {
                                         PermissionHelper.openNotificationListenerSettings(this@MainActivity)
                                     },
-                                    onPickWallpaperImage = launchPhotoPicker,
-                                    onGrantAccessibility = {
-                                        PermissionHelper.openAccessibilitySettings(this@MainActivity)
+                                    onClose = {
+                                        showInAppPanel = false
                                     }
                                 )
                             }
 
-                            AppScreen.SETTINGS -> {
-                                SettingsScreen(
-                                    prefs = prefs,
-                                    onBack = { currentScreen = AppScreen.HOME },
-                                    onToggleDynamicWallpaper = {
-                                        viewModel.setDynamicWallpaperEnabled(it)
-                                    },
-                                    onTogglePauseAtLowBattery = {
-                                        viewModel.setPauseAtLowBatteryEnabled(it)
-                                    },
-                                    onChangeThemeMode = {
-                                        viewModel.setThemeMode(it)
-                                    },
-                                    onChangeSplashDuration = {
-                                        viewModel.setSplashDuration(it)
-                                    },
-                                    onSelectPalette = {
-                                        viewModel.selectPaletteManually(it)
-                                    },
-                                    onChangeGestureHeight = {
-                                        viewModel.setGestureHeightDp(it)
-                                    },
-                                    onChangeTriggerPosition = {
-                                        viewModel.setTriggerPosition(it)
-                                    },
-                                    onRefreshWallpaperNow = {
-                                        viewModel.extractWallpaperColors(
-                                            ignoreBatteryRule = true,
-                                            showToast = true
-                                        )
-                                    },
-                                    onPickWallpaperImage = launchPhotoPicker
+                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.0 beta 2"
+                            AnimatedVisibility(
+                                visible = showSplash,
+                                enter = fadeIn(snap()),
+                                exit = fadeOut(
+                                    animationSpec = tween(260, easing = FastOutSlowInEasing)
+                                )
+                            ) {
+                                ExpressiveSplashScreen(
+                                    onFinished = { showSplash = false }
+                                )
+                            }
+
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 20.dp, start = 16.dp, end = 16.dp)
+                            ) { data ->
+                                Snackbar(
+                                    snackbarData = data,
+                                    containerColor = tokens.surfaceCardElevated,
+                                    contentColor = tokens.textPrimary,
+                                    shape = RoundedCornerShape(20.dp)
                                 )
                             }
                         }
-                    }
-
-                    // Live in-app Control Center preview with status bar auto-hide & clickable notifications
-                    AnimatedVisibility(
-                        visible = showInAppPanel,
-                        enter = if (reducedMotion) fadeIn(snap()) else slideInVertically(
-                            initialOffsetY = { -it },
-                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                        ) + fadeIn(tween(180)),
-                        exit = if (reducedMotion) fadeOut(snap()) else slideOutVertically(
-                            targetOffsetY = { -it },
-                            animationSpec = tween(190, easing = FastOutSlowInEasing)
-                        ) + fadeOut(tween(150))
-                    ) {
-                        BackHandler(enabled = showInAppPanel) {
-                            showInAppPanel = false
-                        }
-                        ControlCenterOverlayHost(
-                            systemStatus = systemStatus,
-                            notifications = notifications,
-                            tileLayout = prefs.tileLayout,
-                            controller = viewModel.controller,
-                            initialStage = 1,
-                            onUpdateTileLayout = { updated ->
-                                viewModel.updateTileLayout(updated)
-                            },
-                            onResetTileLayout = {
-                                viewModel.resetTileLayout()
-                            },
-                            onOpenSettings = {
-                                showInAppPanel = false
-                                currentScreen = AppScreen.SETTINGS
-                            },
-                            onNotificationClick = { item ->
-                                showInAppPanel = false
-                                PixelNotificationListener.openNotification(this@MainActivity, item)
-                            },
-                            onDismissNotification = { key ->
-                                PixelNotificationListener.instance?.dismissNotification(key)
-                            },
-                            onClearAllNotifications = {
-                                PixelNotificationListener.instance?.clearAllNotifications()
-                            },
-                            onRequestNotificationAccess = {
-                                PermissionHelper.openNotificationListenerSettings(this@MainActivity)
-                            },
-                            onClose = {
-                                showInAppPanel = false
-                            }
-                        )
-                    }
-
-                    // Configurable M3 Expressive Splash Screen (default 5500ms / 5s)
-                    AnimatedVisibility(
-                        visible = showSplash,
-                        enter = fadeIn(snap()),
-                        exit = fadeOut(
-                            animationSpec = if (reducedMotion) snap() else tween(260, easing = FastOutSlowInEasing)
-                        )
-                    ) {
-                        ExpressiveSplashScreen(
-                            durationMs = prefs.splashDuration.durationMs,
-                            onFinished = { showSplash = false }
-                        )
-                    }
-
-                    SnackbarHost(
-                        hostState = snackbarHostState,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 20.dp, start = 16.dp, end = 16.dp)
-                    ) { data ->
-                        Snackbar(
-                            snackbarData = data,
-                            containerColor = tokens.surfaceCardElevated,
-                            contentColor = tokens.textPrimary,
-                            shape = RoundedCornerShape(20.dp)
-                        )
                     }
                 }
             }

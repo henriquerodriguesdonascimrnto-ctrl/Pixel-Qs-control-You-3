@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ui.theme.PixelQsThemeTokens
 
 private val FastExpressiveTween = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
@@ -68,31 +69,32 @@ fun ExpressiveLargeTile(
     testTag: String = "qs_tile_large"
 ) {
     val tokens = PixelQsThemeTokens.current
-    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val stateLabel = stringResource(if (active) R.string.state_on else R.string.state_off)
+    val editCd = stringResource(R.string.cd_edit_tiles)
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 0.93f else 1f,
-        animationSpec = if (reducedMotion) snap() else FastExpressiveTween,
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = FastExpressiveTween,
         label = "tile_bounce_large"
     )
 
     val cornerRadius by animateDpAsState(
         targetValue = if (active) 22.dp else (height / 2f),
-        animationSpec = if (reducedMotion) snap() else FastDpTween,
+        animationSpec = FastDpTween,
         label = "tile_shape_large"
     )
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
-        animationSpec = if (reducedMotion) snap() else FastColorTween,
+        animationSpec = FastColorTween,
         label = "tile_bg_large"
     )
 
     val contentColor by animateColorAsState(
         targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
-        animationSpec = if (reducedMotion) snap() else FastColorTween,
+        animationSpec = FastColorTween,
         label = "tile_fg_large"
     )
 
@@ -113,7 +115,7 @@ fun ExpressiveLargeTile(
             )
             .testTag(testTag)
             .semantics {
-                contentDescription = "$title, ${if (active) "ativado" else "desativado"}, $subtitle"
+                contentDescription = "$title, $stateLabel, $subtitle"
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -165,7 +167,7 @@ fun ExpressiveLargeTile(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Editar bloco",
+                    contentDescription = editCd,
                     tint = tokens.onAccentPrimary,
                     modifier = Modifier.size(11.dp)
                 )
@@ -175,7 +177,7 @@ fun ExpressiveLargeTile(
 }
 
 /**
- * Small 1-column horizontal tile (~1.25:1 aspect at 64.dp height in 4-column grid).
+ * Small 1-column horizontal tile in 4-column grid.
  * Inactive = horizontal oval pill; Active = RoundedCornerShape(18.dp).
  */
 @Composable
@@ -190,31 +192,32 @@ fun ExpressiveSmallTile(
     testTag: String = "qs_tile_small"
 ) {
     val tokens = PixelQsThemeTokens.current
-    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val stateLabel = stringResource(if (active) R.string.state_on else R.string.state_off)
+    val editCd = stringResource(R.string.cd_edit_tiles)
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 0.93f else 1f,
-        animationSpec = if (reducedMotion) snap() else FastExpressiveTween,
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = FastExpressiveTween,
         label = "tile_bounce_small"
     )
 
     val cornerRadius by animateDpAsState(
         targetValue = if (active) 18.dp else (height / 2f),
-        animationSpec = if (reducedMotion) snap() else FastDpTween,
+        animationSpec = FastDpTween,
         label = "tile_shape_small"
     )
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
-        animationSpec = if (reducedMotion) snap() else FastColorTween,
+        animationSpec = FastColorTween,
         label = "tile_bg_small"
     )
 
     val contentColor by animateColorAsState(
         targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
-        animationSpec = if (reducedMotion) snap() else FastColorTween,
+        animationSpec = FastColorTween,
         label = "tile_fg_small"
     )
 
@@ -235,7 +238,7 @@ fun ExpressiveSmallTile(
             )
             .testTag(testTag)
             .semantics {
-                contentDescription = "$label, ${if (active) "ativado" else "desativado"}"
+                contentDescription = "$label, $stateLabel"
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -263,7 +266,7 @@ fun ExpressiveSmallTile(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Editar bloco",
+                    contentDescription = editCd,
                     tint = tokens.onAccentPrimary,
                     modifier = Modifier.size(10.dp)
                 )
@@ -282,31 +285,31 @@ fun ExpressiveCompactPill(
     testTag: String = "qs_compact_pill"
 ) {
     val tokens = PixelQsThemeTokens.current
-    val reducedMotion = PixelQsThemeTokens.reducedMotion
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val stateLabel = stringResource(if (active) R.string.state_on else R.string.state_off)
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 0.93f else 1f,
-        animationSpec = if (reducedMotion) snap() else FastExpressiveTween,
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = FastExpressiveTween,
         label = "pill_bounce"
     )
 
     val cornerRadius by animateDpAsState(
         targetValue = if (active) 20.dp else 28.dp,
-        animationSpec = if (reducedMotion) snap() else FastDpTween,
+        animationSpec = FastDpTween,
         label = "pill_shape"
     )
 
     val containerColor by animateColorAsState(
         targetValue = if (active) tokens.tileActive else tokens.tileInactive,
-        animationSpec = if (reducedMotion) snap() else FastColorTween,
+        animationSpec = FastColorTween,
         label = "pill_bg"
     )
 
     val contentColor by animateColorAsState(
         targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
-        animationSpec = if (reducedMotion) snap() else FastColorTween,
+        animationSpec = FastColorTween,
         label = "pill_fg"
     )
 
@@ -321,7 +324,7 @@ fun ExpressiveCompactPill(
             .background(containerColor)
             .testTag(testTag)
             .semantics {
-                contentDescription = "$label, ${if (active) "ativado" else "desativado"}"
+                contentDescription = "$label, $stateLabel"
             }
             .clickable(
                 interactionSource = interactionSource,

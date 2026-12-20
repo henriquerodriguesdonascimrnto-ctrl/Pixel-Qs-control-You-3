@@ -33,7 +33,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -43,10 +42,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.NotificationItem
 import com.example.ui.theme.PixelQsThemeTokens
 import java.text.SimpleDateFormat
@@ -75,7 +76,8 @@ fun NotificationsSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (notifications.isEmpty()) "Notificações" else "Notificações (${notifications.size})",
+                text = if (notifications.isEmpty()) stringResource(R.string.notif_header)
+                else stringResource(R.string.notif_header_count, notifications.size),
                 style = MaterialTheme.typography.titleMedium,
                 color = tokens.textPrimary
             )
@@ -99,7 +101,7 @@ fun NotificationsSection(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Limpar tudo",
+                        text = stringResource(R.string.notif_clear_all),
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.onTileInactive
                     )
@@ -113,17 +115,17 @@ fun NotificationsSection(
             !hasListenerAccess -> {
                 SolidEmptyNotificationCard(
                     icon = Icons.Rounded.NotificationsOff,
-                    title = "Acesso às notificações desativado",
-                    subtitle = "Conceda permissão para ver, abrir e dispensar notificações reais aqui.",
-                    actionLabel = "Conceder acesso",
+                    title = stringResource(R.string.notif_access_off_title),
+                    subtitle = stringResource(R.string.notif_access_off_desc),
+                    actionLabel = stringResource(R.string.notif_grant_button),
                     onAction = onGrantAccess
                 )
             }
             notifications.isEmpty() -> {
                 SolidEmptyNotificationCard(
                     icon = Icons.Rounded.Notifications,
-                    title = "Tudo limpo por aqui",
-                    subtitle = "Novas notificações aparecerão aqui em cartões sólidos clicáveis.",
+                    title = stringResource(R.string.notif_empty_title),
+                    subtitle = stringResource(R.string.notif_empty_desc),
                     actionLabel = null,
                     onAction = null
                 )
@@ -235,12 +237,14 @@ private fun SwipeableNotificationCard(
         }
     )
 
-    val formattedTime = remember(item.postTime) {
-        val diffMin = ((System.currentTimeMillis() - item.postTime) / 60_000L).coerceAtLeast(0)
-        when {
-            diffMin < 1 -> "agora"
-            diffMin < 60 -> "$diffMin min"
-            else -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.postTime))
+    val diffMin = remember(item.postTime) {
+        ((System.currentTimeMillis() - item.postTime) / 60_000L).coerceAtLeast(0)
+    }
+    val formattedTime = when {
+        diffMin < 1 -> stringResource(R.string.notif_now)
+        diffMin < 60 -> stringResource(R.string.notif_min_fmt, diffMin.toInt())
+        else -> remember(item.postTime) {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.postTime))
         }
     }
 
@@ -260,7 +264,7 @@ private fun SwipeableNotificationCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Dispensar notificação",
+                    contentDescription = stringResource(R.string.notif_dismiss_cd),
                     tint = tokens.onDangerContainer
                 )
             }

@@ -22,9 +22,12 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -41,10 +44,11 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.AppPreferences
 import com.example.data.BatteryMonitor
+import com.example.data.LocaleHelper
 import com.example.data.ThemeMode
 import com.example.data.TriggerPosition
-import com.example.data.WallpaperColorExtractor
 import com.example.receiver.WallpaperChangeReceiver
+import com.example.system.PermissionHelper
 import com.example.system.SystemController
 import com.example.ui.components.ControlCenterOverlayHost
 import com.example.ui.theme.ExpressiveColorDatabase
@@ -60,10 +64,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Persistent ForegroundService hosting:
- * 1. Configurable invisible top trigger bar (FULL / LEFT_HALF / RIGHT_HALF, 28–56dp)
- * 2. 100% solid Jetpack Compose 2-stage Pixel QS Control Center overlay with FULLSCREEN
- *    status bar hiding (preventing duplicate clocks/icons) and FLAG_LAYOUT_NO_LIMITS.
- * 3. Dynamic wallpaper & battery change receivers respecting the <=20% AMOLED & pause rule.
+ * 1. Invisible top trigger bar sitting EXACTLY over status_bar_height (min 24.dp),
+ *    with x=0, y=0, FLAG_LAYOUT_IN_SCREEN, FLAG_LAYOUT_NO_LIMITS, SHORT_EDGES, and fitInsetsTypes=0 (API 30+).
+ * 2. 100% solid 4x4 Jetpack Compose Control Center overlay covering the entire status bar area.
+ * 3. Instant native SystemUI shade blocking when blockSystemShade is enabled.
  */
 class ControlCenterService : Service() {
 
@@ -79,7 +83,6 @@ class ControlCenterService : Service() {
     private var wallpaperReceiver: WallpaperChangeReceiver? = null
     private var batteryReceiver: BroadcastReceiver? = null
 
-    private val panelVisible = MutableStateFlow(false)
     private val dragDeltaPx = MutableStateFlow(0f)
 
     override fun onCreate() {
@@ -104,7 +107,10 @@ class ControlCenterService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_OPEN_PANEL -> {
-                systemController.dismissNativeShade()
+                markTriggerActivated()
+                if (prefs.state.value.blockSystemShade) {
+                    systemController.dismissNativeShade()
+                }
                 showPanel()
             }
         }
@@ -115,6 +121,7 @@ class ControlCenterService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        isPanelOpen = false
         removePanelView()
         removeHandleView()
         unregisterDynamicReceivers()
@@ -124,12 +131,13 @@ class ControlCenterService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val localized = LocaleHelper.wrapContext(this, prefs.state.value.appLanguage)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                getString(R.string.service_notification_channel_name),
+                localized.getString(R.string.service_notification_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = getString(R.string.service_notification_channel_desc)
+                description = localized.getString(R.string.service_notification_channel_desc)
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
@@ -140,6 +148,7 @@ class ControlCenterService : Service() {
     }
 
     private fun startForegroundSafe() {
+        val localized = LocaleHelper.wrapContext(this, prefs.state.value.appLanguage)
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
@@ -151,8 +160,8 @@ class ControlCenterService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.service_notification_text))
+            .setContentTitle(localized.getString(R.string.app_name))
+            .setContentText(localized.getString(R.string.service_notification_text))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setSilent(true)
@@ -172,42 +181,27 @@ class ControlCenterService : Service() {
 
     private fun registerDynamicReceivers() {
         wallpaperReceiver = WallpaperChangeReceiver()
-        val wpFilter = IntentFilter(Intent.ACTION_WALLPAPER_CHANGED)
         ContextCompat.registerReceiver(
             this,
             wallpaperReceiver,
-            wpFilter,
+            IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
             ContextCompat.RECEIVER_EXPORTED
         )
 
-        batteryReceiver = BatteryMonitor.createReceiver { prev, curr ->
+        batteryReceiver = BatteryMonitor.createReceiver { _, _ ->
             systemController.refreshStatus()
-            val snap = prefs.state.value
-            val resumedFromPause = prev.isLowAndNotCharging && !curr.isLowAndNotCharging
-            if (resumedFromPause && snap.dynamicWallpaperEnabled) {
-                serviceScope.launch {
-                    WallpaperColorExtractor.extractFromSystemWallpaper(this@ControlCenterService)
-                }
-            }
         }
-        val batFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         ContextCompat.registerReceiver(
             this,
             batteryReceiver,
-            batFilter,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
     }
 
     private fun unregisterDynamicReceivers() {
-        try {
-            wallpaperReceiver?.let { unregisterReceiver(it) }
-        } catch (_: Exception) {
-        }
-        try {
-            batteryReceiver?.let { unregisterReceiver(it) }
-        } catch (_: Exception) {
-        }
+        runCatching { wallpaperReceiver?.let { unregisterReceiver(it) } }
+        runCatching { batteryReceiver?.let { unregisterReceiver(it) } }
         wallpaperReceiver = null
         batteryReceiver = null
     }
@@ -215,7 +209,7 @@ class ControlCenterService : Service() {
     private fun observePreferences() {
         serviceScope.launch {
             prefs.state.collect { snap ->
-                updateHandleLayout(snap.gestureHeightDp, snap.triggerPosition)
+                updateHandleLayout(snap.triggerPosition)
             }
         }
     }
@@ -226,11 +220,17 @@ class ControlCenterService : Service() {
         resources.displayMetrics
     ).toInt()
 
+    /**
+     * Exact system status bar height (minimum 24.dp), never spilling below the status bar.
+     */
+    private fun getExactStatusBarHeightPx(): Int =
+        readSystemStatusBarHeightPx(this)
+
     private fun computeHandleWidthAndGravity(position: TriggerPosition): Pair<Int, Int> {
         val screenWidth = resources.displayMetrics.widthPixels
         return when (position) {
             TriggerPosition.FULL ->
-                WindowManager.LayoutParams.MATCH_PARENT to (Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                WindowManager.LayoutParams.MATCH_PARENT to (Gravity.TOP or Gravity.START)
             TriggerPosition.LEFT_HALF ->
                 (screenWidth / 2) to (Gravity.TOP or Gravity.START)
             TriggerPosition.RIGHT_HALF ->
@@ -251,14 +251,18 @@ class ControlCenterService : Service() {
                     MotionEvent.ACTION_DOWN -> {
                         startY = event.rawY
                         opened = false
+                        markTriggerActivated()
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dy = event.rawY - startY
-                        if (dy > 14f) {
+                        if (dy > 8f) {
+                            markTriggerActivated()
                             if (!opened) {
                                 opened = true
-                                systemController.dismissNativeShade()
+                                if (prefs.state.value.blockSystemShade) {
+                                    systemController.dismissNativeShade()
+                                }
                                 showPanel()
                             }
                             dragDeltaPx.value = dy.coerceAtLeast(0f)
@@ -272,7 +276,7 @@ class ControlCenterService : Service() {
                         opened = false
                         true
                     }
-                    else -> false
+                    else -> true
                 }
             }
         }
@@ -282,53 +286,59 @@ class ControlCenterService : Service() {
 
         val params = WindowManager.LayoutParams(
             widthPx,
-            dpToPx(snap.gestureHeightDp),
+            getExactStatusBarHeightPx(),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
                 @Suppress("DEPRECATION")
                 WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             this.gravity = gravity
+            x = 0
+            y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
         }
 
-        try {
+        runCatching {
             windowManager.addView(view, params)
             handleView = view
-        } catch (_: Exception) {
         }
     }
 
-    private fun updateHandleLayout(heightDp: Int, position: TriggerPosition) {
+    private fun updateHandleLayout(position: TriggerPosition) {
         val v = handleView ?: return
         val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
-        val targetHeight = dpToPx(heightDp)
+        val targetHeight = getExactStatusBarHeightPx()
         val (targetWidth, targetGravity) = computeHandleWidthAndGravity(position)
         if (lp.height != targetHeight || lp.width != targetWidth || lp.gravity != targetGravity) {
             lp.height = targetHeight
             lp.width = targetWidth
             lp.gravity = targetGravity
-            try {
+            lp.x = 0
+            lp.y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                lp.fitInsetsTypes = 0
+            }
+            runCatching {
                 windowManager.updateViewLayout(v, lp)
-            } catch (_: Exception) {
             }
         }
     }
 
     private fun removeHandleView() {
         handleView?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (_: Exception) {
-            }
+            runCatching { windowManager.removeView(it) }
         }
         handleView = null
     }
@@ -359,9 +369,9 @@ class ControlCenterService : Service() {
 
     private fun showPanel() {
         if (!Settings.canDrawOverlays(this)) return
+        isPanelOpen = true
         systemController.refreshStatus()
         PixelNotificationListener.instance?.refreshNotifications()
-        panelVisible.value = true
 
         if (panelView != null) return
 
@@ -379,62 +389,62 @@ class ControlCenterService : Service() {
                 val snap by prefs.state.collectAsState()
                 val sysStatus by systemController.status.collectAsState()
                 val notifications by PixelNotificationListener.notifications.collectAsState()
-                val battery by BatteryMonitor.batteryState.collectAsState()
                 val palette = ExpressiveColorDatabase.getById(snap.activePaletteId)
                 val dark = when (snap.themeMode) {
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
                     ThemeMode.LIGHT -> false
                     ThemeMode.DARK -> true
                 }
-                val amoledMode = snap.pauseAtLowBatteryEnabled && battery.isLowAndNotCharging
                 val dragOffset by dragDeltaPx.collectAsState()
+                val localizedCtx = remember(snap.appLanguage) {
+                    LocaleHelper.wrapContext(this@ControlCenterService, snap.appLanguage)
+                }
 
-                PixelQsTheme(
-                    palette = palette,
-                    darkTheme = dark,
-                    amoledLowBatteryMode = amoledMode
-                ) {
-                    ControlCenterOverlayHost(
-                        systemStatus = sysStatus,
-                        notifications = notifications,
-                        tileLayout = snap.tileLayout,
-                        controller = systemController,
-                        externalDragPx = dragOffset,
-                        onUpdateTileLayout = { updated ->
-                            prefs.setTileLayout(updated)
-                        },
-                        onResetTileLayout = {
-                            prefs.resetTileLayout()
-                        },
-                        onOpenSettings = {
-                            hidePanel()
-                            val intent = Intent(this@ControlCenterService, MainActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true)
+                CompositionLocalProvider(LocalContext provides localizedCtx) {
+                    PixelQsTheme(
+                        palette = palette,
+                        darkTheme = dark,
+                        amoledDeepBlack = snap.amoledDeepBlack
+                    ) {
+                        ControlCenterOverlayHost(
+                            systemStatus = sysStatus,
+                            notifications = notifications,
+                            tileLayout = snap.tileLayout,
+                            controller = systemController,
+                            externalDragPx = dragOffset,
+                            onUpdateTileLayout = { updated ->
+                                prefs.setTileLayout(updated)
+                            },
+                            onResetTileLayout = {
+                                prefs.resetTileLayout()
+                            },
+                            onOpenSettings = {
+                                hidePanel()
+                                val intent = Intent(this@ControlCenterService, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true)
+                                }
+                                startActivity(intent)
+                            },
+                            onNotificationClick = { item ->
+                                hidePanel()
+                                PixelNotificationListener.openNotification(this@ControlCenterService, item)
+                            },
+                            onDismissNotification = { key ->
+                                PixelNotificationListener.instance?.dismissNotification(key)
+                            },
+                            onClearAllNotifications = {
+                                PixelNotificationListener.instance?.clearAllNotifications()
+                            },
+                            onRequestNotificationAccess = {
+                                hidePanel()
+                                PermissionHelper.openNotificationListenerSettings(this@ControlCenterService)
+                            },
+                            onClose = {
+                                hidePanel()
                             }
-                            startActivity(intent)
-                        },
-                        onNotificationClick = { item ->
-                            hidePanel()
-                            PixelNotificationListener.openNotification(this@ControlCenterService, item)
-                        },
-                        onDismissNotification = { key ->
-                            PixelNotificationListener.instance?.dismissNotification(key)
-                        },
-                        onClearAllNotifications = {
-                            PixelNotificationListener.instance?.clearAllNotifications()
-                        },
-                        onRequestNotificationAccess = {
-                            hidePanel()
-                            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            startActivity(intent)
-                        },
-                        onClose = {
-                            hidePanel()
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -454,23 +464,29 @@ class ControlCenterService : Service() {
             PixelFormat.OPAQUE
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+            }
         }
 
-        try {
+        runCatching {
             windowManager.addView(view, params)
             panelView = view
-        } catch (_: Exception) {
+        }.onFailure {
+            isPanelOpen = false
             owner.onDestroy()
             composeOwner = null
         }
     }
 
     private fun hidePanel() {
-        panelVisible.value = false
+        isPanelOpen = false
         dragDeltaPx.value = 0f
         removePanelView()
     }
@@ -478,13 +494,12 @@ class ControlCenterService : Service() {
     @Suppress("DEPRECATION")
     private fun removePanelView() {
         panelView?.let { v ->
-            try {
+            runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     v.windowInsetsController?.show(WindowInsets.Type.statusBars())
                 }
                 v.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
                 windowManager.removeView(v)
-            } catch (_: Exception) {
             }
         }
         panelView = null
@@ -523,11 +538,42 @@ class ControlCenterService : Service() {
     companion object {
         private const val CHANNEL_ID = "pixel_qs_persistent_channel"
         private const val NOTIFICATION_ID = 1601
+        private const val TRIGGER_GUARD_WINDOW_MS = 1800L
         const val ACTION_STOP = "com.example.action.STOP_QS_SERVICE"
         const val ACTION_OPEN_PANEL = "com.example.action.OPEN_QS_PANEL"
 
+        @Volatile
+        var isPanelOpen: Boolean = false
+            private set
+
+        @Volatile
+        private var lastTriggerMillis: Long = 0L
+
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+        fun markTriggerActivated() {
+            lastTriggerMillis = System.currentTimeMillis()
+        }
+
+        fun isWithinTriggerGuardWindow(): Boolean =
+            System.currentTimeMillis() - lastTriggerMillis <= TRIGGER_GUARD_WINDOW_MS
+
+        fun readSystemStatusBarHeightPx(context: Context): Int {
+            val minPx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                24f,
+                context.resources.displayMetrics
+            ).toInt()
+            val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+            val sysPx = if (resId > 0) context.resources.getDimensionPixelSize(resId) else minPx
+            return sysPx.coerceAtLeast(minPx)
+        }
+
+        fun readSystemStatusBarHeightDp(context: Context): Int {
+            val px = readSystemStatusBarHeightPx(context)
+            return (px / context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, ControlCenterService::class.java)
@@ -538,10 +584,7 @@ class ControlCenterService : Service() {
             val intent = Intent(context, ControlCenterService::class.java).apply {
                 action = ACTION_STOP
             }
-            try {
-                context.stopService(intent)
-            } catch (_: Exception) {
-            }
+            runCatching { context.stopService(intent) }
         }
     }
 }

@@ -2,8 +2,11 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
+import com.example.data.AppLanguage
 import com.example.data.AppPreferences
 import com.example.data.AppPrefsSnapshot
 import com.example.data.BatteryMonitor
@@ -40,8 +43,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _permissions = MutableStateFlow(PermissionHelper.checkAll(appContext))
     val permissions: StateFlow<PermissionStatus> = _permissions.asStateFlow()
 
-    private val _statusBanner = MutableStateFlow<String?>(null)
-    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+    private val _statusBannerRes = MutableStateFlow<Int?>(null)
+    val statusBannerRes: StateFlow<Int?> = _statusBannerRes.asStateFlow()
 
     private val _wallpaperAccessible = MutableStateFlow(true)
     val wallpaperAccessible: StateFlow<Boolean> = _wallpaperAccessible.asStateFlow()
@@ -49,7 +52,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshAll()
         if (prefs.state.value.dynamicWallpaperEnabled) {
-            extractWallpaperColors(ignoreBatteryRule = false, showToast = false)
+            extractWallpaperColors(showToast = false)
         }
     }
 
@@ -62,17 +65,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setServiceEnabled(enabled: Boolean): Boolean {
         if (enabled && !PermissionHelper.checkAll(appContext).overlayGranted) {
-            _statusBanner.value = "Conceda \"Sobrepor a outros apps\" para ativar o serviço."
+            _statusBannerRes.value = R.string.msg_grant_overlay
             PermissionHelper.openOverlaySettings(appContext)
             return false
         }
         prefs.setServiceEnabled(enabled)
         if (enabled) {
             ControlCenterService.start(appContext)
-            _statusBanner.value = "Serviço persistente ativado!"
+            _statusBannerRes.value = R.string.msg_service_started
         } else {
             ControlCenterService.stop(appContext)
-            _statusBanner.value = "Serviço desativado."
+            _statusBannerRes.value = R.string.msg_service_stopped
         }
         return true
     }
@@ -80,16 +83,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setDynamicWallpaperEnabled(enabled: Boolean) {
         prefs.setDynamicWallpaperEnabled(enabled)
         if (enabled) {
-            extractWallpaperColors(ignoreBatteryRule = false, showToast = true)
+            extractWallpaperColors(showToast = true)
         }
     }
 
-    fun setPauseAtLowBatteryEnabled(enabled: Boolean) {
-        prefs.setPauseAtLowBatteryEnabled(enabled)
+    fun setAmoledDeepBlack(enabled: Boolean) {
+        prefs.setAmoledDeepBlack(enabled)
     }
 
-    fun setGestureHeightDp(heightDp: Int) {
-        prefs.setGestureHeightDp(heightDp)
+    fun setBlockSystemShade(enabled: Boolean) {
+        prefs.setBlockSystemShade(enabled)
+    }
+
+    fun completeFirstLaunchLanguage(language: AppLanguage) {
+        prefs.completeFirstLaunchLanguage(language)
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        prefs.setAppLanguage(language)
     }
 
     fun setTriggerPosition(position: TriggerPosition) {
@@ -98,10 +109,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: ThemeMode) {
         prefs.setThemeMode(mode)
-    }
-
-    fun setSplashDuration(option: com.example.data.SplashDurationOption) {
-        prefs.setSplashDuration(option)
     }
 
     fun updateTileLayout(items: List<TilePlacement>) {
@@ -118,37 +125,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun extractWallpaperColors(
-        ignoreBatteryRule: Boolean = true,
         showToast: Boolean = true,
         onBlockedNeedsPicker: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
             val result = WallpaperColorExtractor.extractFromSystemWallpaper(
-                context = appContext,
-                ignoreBatteryRule = ignoreBatteryRule
+                context = appContext
             )
             when (result) {
                 ExtractionResult.SUCCESS_WALLPAPER -> {
                     _wallpaperAccessible.value = true
-                    if (showToast) _statusBanner.value = "Paleta atualizada pelo papel de parede!"
-                }
-                ExtractionResult.PAUSED_LOW_BATTERY -> {
-                    if (showToast) {
-                        _statusBanner.value = "Pausado: bateria ≤ 20% sem carregar."
-                    }
+                    if (showToast) _statusBannerRes.value = R.string.msg_wp_updated
                 }
                 ExtractionResult.BLOCKED_BY_OS -> {
                     _wallpaperAccessible.value = false
                     if (showToast) {
-                        _statusBanner.value = "O sistema restringiu a leitura direta. Escolha uma imagem para extrair."
+                        _statusBannerRes.value = R.string.msg_wp_blocked
                     }
                     onBlockedNeedsPicker?.invoke()
                 }
                 ExtractionResult.SUCCESS_PICKER -> {
-                    if (showToast) _statusBanner.value = "Cores aplicadas da imagem!"
+                    if (showToast) _statusBannerRes.value = R.string.msg_wp_picker_ok
                 }
                 ExtractionResult.FAILED -> {
-                    if (showToast) _statusBanner.value = "Não foi possível ler o papel de parede agora."
+                    if (showToast) _statusBannerRes.value = R.string.msg_wp_failed
                 }
             }
         }
@@ -157,15 +157,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun extractFromSelectedImage(uri: Uri) {
         viewModelScope.launch {
             val result = WallpaperColorExtractor.extractFromUri(appContext, uri)
-            if (result == ExtractionResult.SUCCESS_PICKER) {
-                _statusBanner.value = "Paleta extraída da imagem selecionada!"
+            _statusBannerRes.value = if (result == ExtractionResult.SUCCESS_PICKER) {
+                R.string.msg_wp_picker_ok
             } else {
-                _statusBanner.value = "Erro ao processar imagem."
+                R.string.msg_wp_picker_err
             }
         }
     }
 
     fun clearBanner() {
-        _statusBanner.value = null
+        _statusBannerRes.value = null
+    }
+
+    @Suppress("unused")
+    fun postBanner(@StringRes resId: Int) {
+        _statusBannerRes.value = resId
     }
 }

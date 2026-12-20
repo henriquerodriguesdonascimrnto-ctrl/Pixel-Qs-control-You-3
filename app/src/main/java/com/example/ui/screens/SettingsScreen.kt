@@ -13,6 +13,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,8 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -43,8 +47,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -54,32 +56,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.AppLanguage
 import com.example.data.AppPrefsSnapshot
-import com.example.data.SplashDurationOption
+import com.example.data.LocaleHelper
 import com.example.data.ThemeMode
 import com.example.data.TriggerPosition
+import com.example.service.ControlCenterService
 import com.example.ui.theme.ExpressiveColorDatabase
 import com.example.ui.theme.ExpressivePalette
 import com.example.ui.theme.PixelQsThemeTokens
-import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     prefs: AppPrefsSnapshot,
     onBack: () -> Unit,
     onToggleDynamicWallpaper: (Boolean) -> Unit,
-    onTogglePauseAtLowBattery: (Boolean) -> Unit,
+    onToggleAmoledDeepBlack: (Boolean) -> Unit,
+    onToggleBlockSystemShade: (Boolean) -> Unit,
+    onChangeLanguage: (AppLanguage) -> Unit,
     onChangeThemeMode: (ThemeMode) -> Unit,
-    onChangeSplashDuration: (SplashDurationOption) -> Unit,
     onSelectPalette: (String) -> Unit,
-    onChangeGestureHeight: (Int) -> Unit,
     onChangeTriggerPosition: (TriggerPosition) -> Unit,
     onRefreshWallpaperNow: () -> Unit,
     onPickWallpaperImage: () -> Unit,
@@ -88,11 +96,21 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
 
     val tokens = PixelQsThemeTokens.current
+    val context = LocalContext.current
     val darkPreview = when (prefs.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    val statusBarHeightDp = remember(context) {
+        ControlCenterService.readSystemStatusBarHeightDp(context)
+    }
+    val detectedLang = remember { LocaleHelper.detectedSystemLanguageLabel() }
+
+    // Soft M3 Expressive gradient reserved ONLY for the 3 newly added v3.0 beta 2 Settings cards
+    val v3HighlightBrush = Brush.linearGradient(
+        colors = listOf(tokens.surfaceCard, tokens.secondaryContainer)
+    )
 
     Box(
         modifier = modifier
@@ -126,14 +144,14 @@ fun SettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Voltar",
+                            contentDescription = stringResource(R.string.settings_back_cd),
                             tint = tokens.textPrimary
                         )
                     }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Configurações",
+                    text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineMedium,
                     color = tokens.textPrimary
                 )
@@ -141,42 +159,27 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 1. Dynamic Wallpaper & 20% Battery Rule switches
+            // Dynamic Wallpaper switch card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
                     .background(tokens.surfaceCard)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(16.dp)
             ) {
                 SettingsSwitchRow(
                     icon = Icons.Rounded.Wallpaper,
-                    title = "Cor Dinâmica Automática (Wallpaper)",
-                    subtitle = "Extrai a cor dominante (64×64px) ao trocar o papel de parede",
+                    title = stringResource(R.string.settings_dynamic_wp_title),
+                    subtitle = stringResource(R.string.settings_dynamic_wp_desc),
                     checked = prefs.dynamicWallpaperEnabled,
                     onCheckedChange = onToggleDynamicWallpaper,
                     testTag = "switch_dynamic_wallpaper"
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(tokens.tileInactive)
-                )
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.BatterySaver,
-                    title = "Economia de bateria em ≤ 20%",
-                    subtitle = "Ativa fundo preto AMOLED (#000000), reduz animações e pausa a cor automática",
-                    checked = prefs.pauseAtLowBatteryEnabled,
-                    onCheckedChange = onTogglePauseAtLowBattery,
-                    testTag = "switch_pause_low_battery"
-                )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Force refresh wallpaper + Photo Picker fallback
+            // Refresh wallpaper + Image picker
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -200,7 +203,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Atualizar wallpaper",
+                        text = stringResource(R.string.settings_refresh_wp),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -222,16 +225,117 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Imagem",
+                        text = stringResource(R.string.settings_pick_image),
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.textPrimary
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Gesture height adjustment
+            // NEW v3.0 card #1: Block original system shade (soft gradient highlight)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(v3HighlightBrush)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NewFeatureBadge()
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.Block,
+                    title = stringResource(R.string.settings_block_shade_title),
+                    subtitle = stringResource(R.string.settings_block_shade_desc),
+                    checked = prefs.blockSystemShade,
+                    onCheckedChange = onToggleBlockSystemShade,
+                    testTag = "switch_block_system_shade"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // NEW v3.0 card #2: Language selector (soft gradient highlight)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(v3HighlightBrush)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(tokens.tileActive),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = null,
+                                tint = tokens.onTileActive,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_language_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_language_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.textSecondary
+                            )
+                        }
+                    }
+                    NewFeatureBadge()
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LanguageChip(
+                        label = stringResource(R.string.lang_system_default_fmt, detectedLang),
+                        selected = prefs.appLanguage == AppLanguage.SYSTEM,
+                        onClick = { onChangeLanguage(AppLanguage.SYSTEM) },
+                        testTag = "settings_lang_system"
+                    )
+                    LanguageChip(
+                        label = stringResource(R.string.lang_english),
+                        selected = prefs.appLanguage == AppLanguage.EN,
+                        onClick = { onChangeLanguage(AppLanguage.EN) },
+                        testTag = "settings_lang_en"
+                    )
+                    LanguageChip(
+                        label = stringResource(R.string.lang_portuguese),
+                        selected = prefs.appLanguage == AppLanguage.PT,
+                        onClick = { onChangeLanguage(AppLanguage.PT) },
+                        testTag = "settings_lang_pt"
+                    )
+                    LanguageChip(
+                        label = stringResource(R.string.lang_spanish),
+                        selected = prefs.appLanguage == AppLanguage.ES,
+                        onClick = { onChangeLanguage(AppLanguage.ES) },
+                        testTag = "settings_lang_es"
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Trigger position selector (exact detected status_bar_height, read-only)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -245,10 +349,12 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Barra de gatilho no topo",
+                        text = stringResource(R.string.settings_trigger_title),
                         style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -256,7 +362,7 @@ fun SettingsScreen(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "${prefs.gestureHeightDp} dp",
+                            text = "${statusBarHeightDp} dp",
                             style = MaterialTheme.typography.labelLarge,
                             color = tokens.onTileActive
                         )
@@ -264,12 +370,11 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Escolha a posição e a altura (28dp a 56dp) da zona invisível de puxar a Central.",
+                    text = stringResource(R.string.settings_trigger_desc, statusBarHeightDp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                // Trigger bar position selector: Largura total / Lado esquerdo 50% / Lado direito 50%
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -292,7 +397,7 @@ fun SettingsScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = pos.shortLabel,
+                                text = stringResource(pos.shortLabelRes),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (selected) tokens.onTileActive else tokens.textSecondary,
                                 textAlign = TextAlign.Center,
@@ -302,20 +407,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Slider(
-                    value = prefs.gestureHeightDp.toFloat(),
-                    onValueChange = { onChangeGestureHeight(it.roundToInt()) },
-                    valueRange = 28f..56f,
-                    steps = 27,
-                    colors = SliderDefaults.colors(
-                        thumbColor = tokens.accentPrimary,
-                        activeTrackColor = tokens.accentPrimary,
-                        inactiveTrackColor = tokens.tileInactive
-                    ),
-                    modifier = Modifier.testTag("gesture_height_slider")
-                )
-                // Live preview strip showing exact configured position & dp height
+                Spacer(modifier = Modifier.height(12.dp))
                 val previewAlignment = when (prefs.triggerPosition) {
                     TriggerPosition.FULL -> Alignment.Center
                     TriggerPosition.LEFT_HALF -> Alignment.CenterStart
@@ -328,7 +420,7 @@ fun SettingsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(prefs.gestureHeightDp.dp)
+                        .height(statusBarHeightDp.coerceIn(24, 48).dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(tokens.surfaceCardElevated),
                     contentAlignment = previewAlignment
@@ -336,13 +428,13 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(previewFraction)
-                            .height(prefs.gestureHeightDp.dp)
+                            .height(statusBarHeightDp.coerceIn(24, 48).dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(tokens.tileActive),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "${prefs.triggerPosition.label} • ${prefs.gestureHeightDp}dp",
+                            text = "${stringResource(prefs.triggerPosition.labelRes)} • ${statusBarHeightDp}dp",
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.onTileActive,
                             maxLines = 1,
@@ -354,9 +446,9 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Theme mode switcher (Sistema / Claro / Escuro)
+            // Solid Appearance selector (System / Light / Dark)
             Text(
-                text = "Aparência sólida",
+                text = stringResource(R.string.settings_appearance_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = tokens.textPrimary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
@@ -382,7 +474,7 @@ fun SettingsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = mode.label,
+                            text = stringResource(mode.labelRes),
                             style = MaterialTheme.typography.labelLarge,
                             color = if (selected) tokens.onTileActive else tokens.textSecondary
                         )
@@ -390,47 +482,31 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Splash screen duration selector (2s / 5s default = 5500ms / 8s)
-            Text(
-                text = "Duração da animação inicial",
-                style = MaterialTheme.typography.titleMedium,
-                color = tokens.textPrimary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-            )
-            Row(
+            // NEW v3.0 card #3: Manual Deep Black (AMOLED) right below Solid appearance (soft gradient highlight)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(tokens.surfaceCard)
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(v3HighlightBrush)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SplashDurationOption.entries.forEach { option ->
-                    val selected = prefs.splashDuration == option
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) tokens.tileActive else tokens.surfaceCard)
-                            .testTag("splash_duration_${option.name.lowercase()}")
-                            .clickable { onChangeSplashDuration(option) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (option == SplashDurationOption.MEDIUM) "${option.label} (padrão)" else option.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) tokens.onTileActive else tokens.textSecondary
-                        )
-                    }
-                }
+                NewFeatureBadge()
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.Contrast,
+                    title = stringResource(R.string.settings_amoled_title),
+                    subtitle = stringResource(R.string.settings_amoled_desc),
+                    checked = prefs.amoledDeepBlack,
+                    onCheckedChange = onToggleAmoledDeepBlack,
+                    testTag = "switch_amoled_deep_black"
+                )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // 3. Manual selector grid of all 24 pastel palettes
+            // Manual selector grid of all 24 solid pastel palettes
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -439,12 +515,12 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "24 Paletas Pastéis Sólidas",
+                    text = stringResource(R.string.settings_palettes_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = tokens.textPrimary
                 )
                 Text(
-                    text = "Toque p/ aplicar",
+                    text = stringResource(R.string.settings_palettes_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.textSecondary
                 )
@@ -475,6 +551,58 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
         }
+    }
+}
+
+@Composable
+private fun NewFeatureBadge() {
+    val tokens = PixelQsThemeTokens.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(tokens.accentPrimary)
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_new_badge),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = tokens.onAccentPrimary
+        )
+    }
+}
+
+@Composable
+private fun LanguageChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val tokens = PixelQsThemeTokens.current
+    Row(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) tokens.tileActive else tokens.surfaceCardElevated)
+            .testTag(testTag)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = tokens.onTileActive,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) tokens.onTileActive else tokens.textPrimary
+        )
     }
 }
 
@@ -525,6 +653,16 @@ private fun SettingsSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            thumbContent = if (checked) {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = tokens.tileActive,
+                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                    )
+                }
+            } else null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = tokens.onTileActive,
                 checkedTrackColor = tokens.tileActive,
@@ -583,7 +721,6 @@ private fun PaletteSwatchCard(
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Solid miniature Control Center tile preview
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -608,7 +745,7 @@ private fun PaletteSwatchCard(
                     if (selected) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "Selecionada",
+                            contentDescription = null,
                             tint = preview.onTileActive,
                             modifier = Modifier.size(16.dp)
                         )

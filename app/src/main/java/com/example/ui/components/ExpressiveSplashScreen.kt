@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -41,29 +44,28 @@ import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 
+private const val FIXED_SPLASH_DURATION_MS = 5000
+
 /**
- * Material 3 Expressive Splash Screen (~5500ms default, configurable 2s/5s/8s)
+ * Fixed 5-second Material 3 Expressive Splash Screen
  * smoothly morphing through 5 organic shapes with gentle rotation:
  * 1. Circle -> 2. Pill -> 3. Squircle -> 4. 8-Petal Flower -> 5. Rounded Shield
+ * Displays exact version label ("v3.0 beta 2") exclusively here.
  */
 @Composable
 fun ExpressiveSplashScreen(
-    durationMs: Long = 5500L,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
-    val reducedMotion = PixelQsThemeTokens.reducedMotion
-    val effectiveDuration = if (reducedMotion) 900L else durationMs.coerceIn(1500L, 8500L)
-
     val timeline = remember { Animatable(0f) }
 
-    LaunchedEffect(effectiveDuration) {
+    LaunchedEffect(Unit) {
         timeline.snapTo(0f)
         timeline.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = effectiveDuration.toInt(),
+                durationMillis = FIXED_SPLASH_DURATION_MS,
                 easing = LinearEasing
             )
         )
@@ -94,21 +96,19 @@ fun ExpressiveSplashScreen(
             modifier = Modifier
                 .size(290.dp)
                 .graphicsLayer {
-                    rotationZ = if (reducedMotion) 0f else t * 180f
+                    rotationZ = t * 180f
                 }
         ) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseRadius = size.minDimension * 0.40f
-            val shapePhase = t * 4f // cycles smoothly 0->1->2->3->4 across 5 shapes
+            val shapePhase = t * 4f
 
-            // Outer secondary morphing shape
             drawMorphingExpressiveShape(
                 center = center,
                 baseRadius = baseRadius * 1.12f,
                 shapeProgress = (shapePhase + 0.55f).coerceAtMost(4f),
                 color = blobMid
             )
-            // Primary foreground morphing shape
             drawMorphingExpressiveShape(
                 center = center,
                 baseRadius = baseRadius * 0.92f,
@@ -117,12 +117,11 @@ fun ExpressiveSplashScreen(
             )
         }
 
-        // Orbiting solid accent dot
         Canvas(
             modifier = Modifier
                 .size(290.dp)
                 .graphicsLayer {
-                    rotationZ = if (reducedMotion) 0f else -t * 240f
+                    rotationZ = -t * 240f
                 }
         ) {
             val orbitRadius = size.minDimension * 0.44f
@@ -147,7 +146,7 @@ fun ExpressiveSplashScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_pixel_qs_foreground_1797713352863),
-                    contentDescription = "Pixel Qs control You 3",
+                    contentDescription = stringResource(R.string.app_name),
                     modifier = Modifier
                         .size(84.dp)
                         .clip(RoundedCornerShape(24.dp))
@@ -157,7 +156,7 @@ fun ExpressiveSplashScreen(
             Spacer(modifier = Modifier.height(22.dp))
 
             Text(
-                text = "Pixel Qs control You 3",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = tokens.textPrimary,
                 modifier = Modifier.graphicsLayer {
@@ -168,7 +167,6 @@ fun ExpressiveSplashScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 5 shape progression dots (circle -> pill -> squircle -> flower -> shield)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -186,40 +184,44 @@ fun ExpressiveSplashScreen(
                 }
             }
         }
+
+        // Discreet version badge shown exclusively on the Splash Screen
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 28.dp)
+                .graphicsLayer { alpha = titleAlpha }
+                .clip(RoundedCornerShape(50))
+                .background(tokens.surfaceCard)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.splash_version),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = tokens.textSecondary
+            )
+        }
     }
 }
 
-/**
- * Computes radial distance for each of the 5 M3 Expressive organic shapes at angle theta:
- * 0 = Circle
- * 1 = Horizontal Pill
- * 2 = Squircle (superellipse n=4)
- * 3 = 8-Petal Flower
- * 4 = Rounded Shield
- */
 private fun shapeRadius(shapeIndex: Int, theta: Float, baseR: Float): Float {
     val c = cos(theta)
     val s = sin(theta)
     return when (shapeIndex) {
-        0 -> baseR // Circle
+        0 -> baseR
         1 -> {
-            // Wide horizontal pill / ellipse
             val rx = baseR * 1.18f
             val ry = baseR * 0.72f
             val denom = kotlin.math.sqrt((c * c) / (rx * rx) + (s * s) / (ry * ry)).coerceAtLeast(0.001f)
             1f / denom
         }
         2 -> {
-            // Squircle (superellipse)
             val norm = (abs(c).toDouble().pow(4.0) + abs(s).toDouble().pow(4.0)).pow(0.25).toFloat()
             baseR / norm.coerceAtLeast(0.001f)
         }
-        3 -> {
-            // 8-Petal scalloped flower
-            baseR * (0.94f + 0.16f * cos(8f * theta))
-        }
+        3 -> baseR * (0.94f + 0.16f * cos(8f * theta))
         else -> {
-            // Rounded Shield: broader top, tapered bottom
             val topBroad = if (s < 0f) 1.06f else (1.06f - 0.34f * s)
             val squircle = (abs(c).toDouble().pow(3.2) + abs(s).toDouble().pow(3.2)).pow(1.0 / 3.2).toFloat()
             (baseR * topBroad) / squircle.coerceAtLeast(0.001f)

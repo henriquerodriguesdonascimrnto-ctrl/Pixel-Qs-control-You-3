@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,14 +33,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.BatterySaver
-import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Settings
@@ -59,21 +60,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.AppPrefsSnapshot
-import com.example.data.BatteryState
 import com.example.data.PermissionStatus
-import com.example.ui.theme.ExpressiveColorDatabase
+import com.example.service.ControlCenterService
 import com.example.ui.theme.PixelQsThemeTokens
 
 @Composable
 fun HomeScreen(
     prefs: AppPrefsSnapshot,
     serviceRunning: Boolean,
-    battery: BatteryState,
     permissions: PermissionStatus,
     wallpaperAccessible: Boolean,
     onToggleService: (Boolean) -> Unit,
@@ -87,8 +88,10 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
-    val palette = ExpressiveColorDatabase.getById(prefs.activePaletteId)
-    val isColorPaused = prefs.pauseAtLowBatteryEnabled && battery.isLowAndNotCharging
+    val context = LocalContext.current
+    val statusBarHeightDp = remember(context) {
+        ControlCenterService.readSystemStatusBarHeightDp(context)
+    }
 
     Box(
         modifier = modifier
@@ -112,14 +115,14 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Pixel Qs control You 3",
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineMedium,
                         color = tokens.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Central em 2 estágios • Material 3 Expressive",
+                        text = stringResource(R.string.app_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.textSecondary
                     )
@@ -138,7 +141,7 @@ fun HomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Abrir configurações",
+                            contentDescription = stringResource(R.string.home_settings_cd),
                             tint = tokens.textPrimary
                         )
                     }
@@ -147,7 +150,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // 1. Highlighted Main Service Switch Card (100% solid)
+            // 1. Highlighted Main Service Switch Card (M3E check-mark thumb)
             val serviceCardColor by animateColorAsState(
                 targetValue = if (serviceRunning) tokens.tileActive else tokens.surfaceCard,
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -171,16 +174,23 @@ fun HomeScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (serviceRunning) "Serviço persistente ativo" else "Ativar central de controle",
+                        text = stringResource(
+                            if (serviceRunning) R.string.home_service_active
+                            else R.string.home_service_inactive
+                        ),
                         style = MaterialTheme.typography.titleLarge,
                         color = serviceTextColor
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (serviceRunning)
-                            "Gesto de ${prefs.gestureHeightDp}dp (${prefs.triggerPosition.shortLabel}) ativo no topo"
+                            stringResource(
+                                R.string.home_service_active_desc,
+                                stringResource(prefs.triggerPosition.shortLabelRes),
+                                statusBarHeightDp
+                            )
                         else
-                            "Toque para iniciar o serviço em segundo plano",
+                            stringResource(R.string.home_service_inactive_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = serviceTextColor
                     )
@@ -189,6 +199,16 @@ fun HomeScreen(
                 Switch(
                     checked = serviceRunning,
                     onCheckedChange = onToggleService,
+                    thumbContent = if (serviceRunning) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = tokens.onTileActive,
+                                modifier = Modifier.size(SwitchDefaults.IconSize)
+                            )
+                        }
+                    } else null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = tokens.tileActive,
                         checkedTrackColor = tokens.onTileActive,
@@ -200,9 +220,44 @@ fun HomeScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            // Discreet warning notice shown when active + native shade blocking enabled
+            AnimatedVisibility(
+                visible = serviceRunning && prefs.blockSystemShade,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(tokens.secondaryContainer)
+                        .testTag("home_block_warning_card")
+                        .clickable(onClick = onOpenSettings)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = tokens.textPrimary,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.home_block_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
-            // Instant Preview Button for testing Stage 1 & Stage 2 right away
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Instant Preview Button
             val previewInteraction = remember { MutableInteractionSource() }
             val previewPressed by previewInteraction.collectIsPressedAsState()
             val previewScale by animateFloatAsState(
@@ -237,142 +292,16 @@ fun HomeScreen(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Abrir prévia da Central (2 puxadas)",
+                    text = stringResource(R.string.home_preview_button),
                     style = MaterialTheme.typography.titleMedium
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // 2. Solid Card: Active Color Palette + Battery Saver Status
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(tokens.surfaceCard)
-                    .padding(18.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(tokens.tileActive),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Palette,
-                                contentDescription = null,
-                                tint = tokens.onTileActive,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Paleta ativa",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.textSecondary
-                            )
-                            Text(
-                                text = palette.name,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = tokens.textPrimary
-                            )
-                        }
-                    }
-
-                    // Solid pastel preview swatch dots
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(tokens.tileActive)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(tokens.accentPrimary)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(tokens.tileInactive)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Battery Saver <=20% rule status pill
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            if (isColorPaused) tokens.dangerContainer else tokens.surfaceCardElevated
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                battery.isCharging -> Icons.Rounded.BatteryChargingFull
-                                isColorPaused -> Icons.Rounded.BatterySaver
-                                else -> Icons.Rounded.BatteryStd
-                            },
-                            contentDescription = null,
-                            tint = if (isColorPaused) tokens.onDangerContainer else tokens.textPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = when {
-                                    isColorPaused -> "AMOLED #000000 + Economia (≤ 20%)"
-                                    !prefs.dynamicWallpaperEnabled -> "Modo manual fixo"
-                                    battery.isCharging -> "Carregando • Cor automática ativa"
-                                    else -> "Cor automática ativa (${battery.levelPercent}%)"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isColorPaused) tokens.onDangerContainer else tokens.textPrimary
-                            )
-                            Text(
-                                text = if (isColorPaused)
-                                    "Animações reduzidas e troca de cor pausada até carregar ou passar de 20%."
-                                else
-                                    "AMOLED ≤ 20% e pausa de cor: ${if (prefs.pauseAtLowBatteryEnabled) "ligada" else "desligada"}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isColorPaused) tokens.onDangerContainer else tokens.textSecondary
-                            )
-                        }
-                    }
-                    Text(
-                        text = "${battery.levelPercent}%",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (isColorPaused) tokens.onDangerContainer else tokens.textPrimary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // 3. Permissions Checklist
+            // Required Permissions Checklist
             Text(
-                text = "Permissões necessárias",
+                text = stringResource(R.string.home_permissions_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = tokens.textPrimary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
@@ -381,43 +310,43 @@ fun HomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PermissionChecklistRow(
                     icon = Icons.Rounded.Layers,
-                    title = "Sobrepor a outros apps",
-                    subtitle = "Permite a barra de gesto e a central sobre qualquer tela",
+                    title = stringResource(R.string.perm_overlay_title),
+                    subtitle = stringResource(R.string.perm_overlay_desc),
                     granted = permissions.overlayGranted,
                     onClick = onGrantOverlay,
                     testTag = "perm_overlay_row"
                 )
                 PermissionChecklistRow(
                     icon = Icons.Rounded.Tune,
-                    title = "Modificar configurações",
-                    subtitle = "Controla brilho real da tela e rotação automática",
+                    title = stringResource(R.string.perm_write_title),
+                    subtitle = stringResource(R.string.perm_write_desc),
                     granted = permissions.writeSettingsGranted,
                     onClick = onGrantWriteSettings,
                     testTag = "perm_write_settings_row"
                 )
                 PermissionChecklistRow(
                     icon = Icons.Rounded.Notifications,
-                    title = "Acesso às notificações",
-                    subtitle = "Exibe e dispensa notificações reais no Estágio 1",
+                    title = stringResource(R.string.perm_notif_title),
+                    subtitle = stringResource(R.string.perm_notif_desc),
                     granted = permissions.notificationListenerGranted,
                     onClick = onGrantNotifications,
                     testTag = "perm_notifications_row"
                 )
                 PermissionChecklistRow(
                     icon = Icons.Rounded.PhotoLibrary,
-                    title = "Armazenamento / Papel de parede",
-                    subtitle = if (wallpaperAccessible)
-                        "Leitura automática ativa • Toque para escolher imagem"
-                    else
-                        "Toque para selecionar imagem do papel de parede",
+                    title = stringResource(R.string.perm_wallpaper_title),
+                    subtitle = stringResource(
+                        if (wallpaperAccessible) R.string.perm_wallpaper_desc_ok
+                        else R.string.perm_wallpaper_desc_pick
+                    ),
                     granted = wallpaperAccessible,
                     onClick = onPickWallpaperImage,
                     testTag = "perm_wallpaper_row"
                 )
                 PermissionChecklistRow(
                     icon = Icons.Rounded.AccessibilityNew,
-                    title = "Acessibilidade (Opcional)",
-                    subtitle = "Recolhe a barra original, captura tela e menu energia",
+                    title = stringResource(R.string.perm_access_title),
+                    subtitle = stringResource(R.string.perm_access_desc),
                     granted = permissions.accessibilityGranted,
                     onClick = onGrantAccessibility,
                     testTag = "perm_accessibility_row"
@@ -483,7 +412,7 @@ private fun PermissionChecklistRow(
         Spacer(modifier = Modifier.width(8.dp))
         Icon(
             imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-            contentDescription = if (granted) "Concedida" else "Pendente",
+            contentDescription = stringResource(if (granted) R.string.perm_granted_cd else R.string.perm_pending_cd),
             tint = if (granted) tokens.accentPrimary else tokens.textSecondary,
             modifier = Modifier.size(22.dp)
         )

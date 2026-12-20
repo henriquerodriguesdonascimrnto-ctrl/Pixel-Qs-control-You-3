@@ -41,9 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.TileId
+import com.example.data.TileLayoutDefaults
 import com.example.data.TilePlacement
 import com.example.ui.theme.PixelQsThemeTokens
 
@@ -57,14 +60,14 @@ fun packTilesIntoRows(items: List<TilePlacement>): List<List<TilePlacement>> {
 
     for (item in items.sortedBy { it.order }) {
         val span = if (item.isLarge) 2 else 1
-        if (usedCols + span > 4 && currentRow.isNotEmpty()) {
+        if (usedCols + span > TileLayoutDefaults.COLS_PER_ROW && currentRow.isNotEmpty()) {
             rows.add(currentRow)
             currentRow = mutableListOf()
             usedCols = 0
         }
         currentRow.add(item)
         usedCols += span
-        if (usedCols == 4) {
+        if (usedCols == TileLayoutDefaults.COLS_PER_ROW) {
             rows.add(currentRow)
             currentRow = mutableListOf()
             usedCols = 0
@@ -96,6 +99,7 @@ fun TileQuickEditOverlayCard(
     val tokens = PixelQsThemeTokens.current
     val otherPage = if (placement.page == 0) 2 else 1
     val dismissInteraction = remember { MutableInteractionSource() }
+    val tileTitle = stringResource(placement.id.titleRes)
 
     Box(
         modifier = modifier
@@ -127,18 +131,18 @@ fun TileQuickEditOverlayCard(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Editar: ${placement.id.defaultTitle}",
+                    text = stringResource(R.string.edit_title_fmt, tileTitle),
                     style = MaterialTheme.typography.titleLarge,
                     color = tokens.textPrimary
                 )
 
                 EditActionRow(
                     icon = Icons.Rounded.AspectRatio,
-                    title = "Alternar tamanho (Grande 2x1 / Pequeno 1x1)",
-                    subtitle = if (placement.isLarge)
-                        "Atual: Grande (2 colunas) → mudar para Pequeno (1x1)"
-                    else
-                        "Atual: Pequeno (1 coluna) → mudar para Grande (2x1)",
+                    title = stringResource(R.string.edit_toggle_size),
+                    subtitle = stringResource(
+                        if (placement.isLarge) R.string.edit_size_to_small
+                        else R.string.edit_size_to_large
+                    ),
                     onClick = {
                         runCatching { onToggleSize() }
                         onDismiss()
@@ -152,7 +156,7 @@ fun TileQuickEditOverlayCard(
                 ) {
                     CompactMoveChip(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        label = "Esquerda",
+                        label = stringResource(R.string.edit_left),
                         enabled = canMoveBack,
                         onClick = { runCatching { onMoveBack() } },
                         modifier = Modifier.weight(1f),
@@ -160,7 +164,7 @@ fun TileQuickEditOverlayCard(
                     )
                     CompactMoveChip(
                         icon = Icons.AutoMirrored.Rounded.ArrowForward,
-                        label = "Direita",
+                        label = stringResource(R.string.edit_right),
                         enabled = canMoveForward,
                         onClick = { runCatching { onMoveForward() } },
                         modifier = Modifier.weight(1f),
@@ -170,8 +174,8 @@ fun TileQuickEditOverlayCard(
 
                 EditActionRow(
                     icon = Icons.Rounded.SwapHoriz,
-                    title = "Mover para Página $otherPage",
-                    subtitle = "Transfere este atalho entre a Página 1 e a Página 2",
+                    title = stringResource(R.string.edit_move_page_fmt, otherPage),
+                    subtitle = stringResource(R.string.edit_move_page_desc),
                     onClick = {
                         runCatching { onMoveOtherPage() }
                         onDismiss()
@@ -181,8 +185,8 @@ fun TileQuickEditOverlayCard(
 
                 EditActionRow(
                     icon = Icons.Rounded.VisibilityOff,
-                    title = "Remover da grade",
-                    subtitle = "Move para a gaveta inferior (pode readicionar depois)",
+                    title = stringResource(R.string.edit_remove),
+                    subtitle = stringResource(R.string.edit_remove_desc),
                     onClick = {
                         runCatching { onRemove() }
                         onDismiss()
@@ -209,7 +213,7 @@ fun TileQuickEditOverlayCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Fechar opções")
+                    Text(stringResource(R.string.edit_close_options))
                 }
             }
         }
@@ -256,12 +260,12 @@ fun PowerActionOverlayCard(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Menu de Energia",
+                    text = stringResource(R.string.power_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = tokens.textPrimary
                 )
                 Text(
-                    text = "Para abrir o menu nativo de desligar e reiniciar diretamente da central, ative o serviço opcional de Acessibilidade nas configurações.",
+                    text = stringResource(R.string.power_desc),
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.textSecondary
                 )
@@ -273,7 +277,7 @@ fun PowerActionOverlayCard(
                         onClick = onDismiss,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Fechar", color = tokens.textSecondary)
+                        Text(stringResource(R.string.action_close), color = tokens.textSecondary)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
@@ -288,7 +292,7 @@ fun PowerActionOverlayCard(
                         ),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text("Ativar Acessibilidade")
+                        Text(stringResource(R.string.power_enable_access))
                     }
                 }
             }
@@ -400,14 +404,14 @@ fun HiddenTilesDrawer(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            text = "Modo de Edição • Toque em qualquer bloco para editar",
+            text = stringResource(R.string.edit_banner),
             style = MaterialTheme.typography.labelLarge,
             color = tokens.textPrimary
         )
 
         if (hiddenTiles.isNotEmpty()) {
             Text(
-                text = "Blocos disponíveis (toque p/ adicionar na Página ${activePage + 1}):",
+                text = stringResource(R.string.edit_available_fmt, activePage + 1),
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.textSecondary
             )
@@ -428,13 +432,13 @@ fun HiddenTilesDrawer(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = "Adicionar",
+                            contentDescription = null,
                             tint = tokens.onTileInactive,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = hidden.id.defaultTitle,
+                            text = stringResource(hidden.id.titleRes),
                             style = MaterialTheme.typography.labelLarge,
                             color = tokens.onTileInactive
                         )
@@ -443,7 +447,7 @@ fun HiddenTilesDrawer(
             }
         } else {
             Text(
-                text = "Todos os 16 blocos estão visíveis na grade.",
+                text = stringResource(R.string.edit_all_visible),
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textSecondary
             )
@@ -466,7 +470,7 @@ fun HiddenTilesDrawer(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Restaurar", color = tokens.textSecondary)
+                Text(stringResource(R.string.edit_restore), color = tokens.textSecondary)
             }
             Spacer(modifier = Modifier.weight(1f))
             Button(
@@ -486,7 +490,7 @@ fun HiddenTilesDrawer(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Concluir")
+                Text(stringResource(R.string.edit_done))
             }
         }
     }

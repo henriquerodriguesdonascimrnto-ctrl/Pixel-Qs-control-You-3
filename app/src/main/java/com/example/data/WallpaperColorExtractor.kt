@@ -15,50 +15,38 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Low-RAM/CPU dominant color extractor that downscales images to 64x64px
- * before running AndroidX Palette to match against the 24 pastel palettes.
+ * Low-RAM/CPU dominant color extractor (64x64px) active at any battery level.
  */
 object WallpaperColorExtractor {
 
     private const val SAMPLE_SIZE_PX = 64
 
-    suspend fun extractFromSystemWallpaper(
-        context: Context,
-        ignoreBatteryRule: Boolean = false
-    ): ExtractionResult = withContext(Dispatchers.IO) {
-        val prefs = AppPreferences.getInstance(context)
-        val battery = BatteryMonitor.readCurrentBattery(context)
-        if (!ignoreBatteryRule &&
-            prefs.state.value.pauseAtLowBatteryEnabled &&
-            battery.isLowAndNotCharging
-        ) {
-            return@withContext ExtractionResult.PAUSED_LOW_BATTERY
-        }
-
-        try {
-            val wm = WallpaperManager.getInstance(context)
-            // On Android 8.1+ WallpaperColors is zero-permission and ultra fast
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                val colors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                if (colors != null) {
-                    val primaryInt = colors.primaryColor.toArgb()
-                    val matched = ExpressiveColorDatabase.findClosestPalette(primaryInt)
-                    prefs.setActivePaletteId(matched.id, primaryInt and 0xFFFFFF)
-                    return@withContext ExtractionResult.SUCCESS_WALLPAPER
+    suspend fun extractFromSystemWallpaper(context: Context): ExtractionResult =
+        withContext(Dispatchers.IO) {
+            val prefs = AppPreferences.getInstance(context)
+            try {
+                val wm = WallpaperManager.getInstance(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    val colors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                    if (colors != null) {
+                        val primaryInt = colors.primaryColor.toArgb()
+                        val matched = ExpressiveColorDatabase.findClosestPalette(primaryInt)
+                        prefs.setActivePaletteId(matched.id, primaryInt and 0xFFFFFF)
+                        return@withContext ExtractionResult.SUCCESS_WALLPAPER
+                    }
                 }
-            }
 
-            val drawable: Drawable = wm.drawable ?: return@withContext ExtractionResult.BLOCKED_BY_OS
-            val tiny = drawableToTinyBitmap(drawable)
-            applyPaletteFromBitmap(tiny, prefs)
-            tiny.recycle()
-            ExtractionResult.SUCCESS_WALLPAPER
-        } catch (_: SecurityException) {
-            ExtractionResult.BLOCKED_BY_OS
-        } catch (_: Exception) {
-            ExtractionResult.FAILED
+                val drawable: Drawable = wm.drawable ?: return@withContext ExtractionResult.BLOCKED_BY_OS
+                val tiny = drawableToTinyBitmap(drawable)
+                applyPaletteFromBitmap(tiny, prefs)
+                tiny.recycle()
+                ExtractionResult.SUCCESS_WALLPAPER
+            } catch (_: SecurityException) {
+                ExtractionResult.BLOCKED_BY_OS
+            } catch (_: Exception) {
+                ExtractionResult.FAILED
+            }
         }
-    }
 
     suspend fun extractFromUri(context: Context, uri: Uri): ExtractionResult =
         withContext(Dispatchers.IO) {
@@ -112,7 +100,6 @@ object WallpaperColorExtractor {
             .clearFilters()
             .generate()
 
-        // Pick largest population swatch (dominant area in wallpaper)
         val dominant = palette.swatches.maxByOrNull { it.population }?.rgb
             ?: palette.getDominantColor(ExpressiveColorDatabase.defaultPalette.seedHex)
 
