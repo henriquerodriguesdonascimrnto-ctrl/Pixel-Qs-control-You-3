@@ -5,10 +5,9 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,10 +25,8 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -82,10 +79,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -94,17 +92,16 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AnimationSpeed
 import com.example.data.AppPreferences
 import com.example.data.NotificationItem
 import com.example.data.RingerState
@@ -121,7 +118,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private data class ResolvedTileSpec(
     val title: String,
@@ -194,45 +190,6 @@ private fun Modifier.panelVerticalDragInterceptor(
 }
 
 /**
- * Smoothly reveals/collapses a child vertically during drag using a layout-phase multiplier
- * so expanding Stage 1 <-> Stage 2 runs at 60 FPS without recreating or recomposing subtrees.
- */
-private fun Modifier.expandableVerticalReveal(
-    fractionProvider: () -> Float
-): Modifier = this
-    .clipToBounds()
-    .layout { measurable, constraints ->
-        val f = fractionProvider().coerceIn(0f, 1f)
-        val placeable = measurable.measure(constraints.copy(minHeight = 0))
-        val targetH = (placeable.height * f).roundToInt()
-        layout(placeable.width, targetH) {
-            if (targetH > 0) {
-                placeable.placeRelative(0, 0)
-            }
-        }
-    }
-
-/**
- * Smoothly interpolates the visible height of the unified 4x4 tile grid between compact (Stage 1)
- * and full (Stage 2) inside the single container — never swapping screens or duplicating tiles.
- */
-private fun Modifier.interpolatedGridHeight(
-    compactHeightPx: Int,
-    fractionProvider: () -> Float
-): Modifier = this
-    .clipToBounds()
-    .layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minHeight = 0))
-        val fullH = placeable.height
-        val minH = compactHeightPx.coerceIn(0, fullH)
-        val f = fractionProvider().coerceIn(0f, 1f)
-        val currentH = (minH + (fullH - minH) * f).roundToInt()
-        layout(placeable.width, currentH) {
-            placeable.placeRelative(0, 0)
-        }
-    }
-
-/**
  * Opens native Android System Settings directly (used by the bottom-right Settings gear button).
  */
 fun openAndroidSystemSettings(context: Context) {
@@ -243,12 +200,14 @@ fun openAndroidSystemSettings(context: Context) {
 }
 
 /**
- * Unified Single-Container Expandable Android 16 Pixel Control Center (v3.2 Beta 3):
- * - Stage 1 (expandProgress = 0f) and Stage 2 (expandProgress = 1f) share ONE continuous tree
- * - Balanced translucent dynamic theme background (~75% opacity default, zero heavy RenderEffect blur)
- * - Inline small edit pencil aligned right on the pager-dots row (no circle background)
- * - Bottom-right circular Settings (opens native Android Settings) and dynamic-accent Power buttons
- * - Optimized for constant 60 FPS with zero disk/system reads during drag frames
+ * Unified GPU-Accelerated Pixel Android 16 Control Center (v3.2.5 Beta 3):
+ * - Pre-measured single tree — ZERO Measure/Layout passes during open, close, or Stage 1 <-> Stage 2
+ * - All motion driven strictly by Modifier.graphicsLayer { translationY; alpha; scaleX; scaleY }
+ *   and draw-phase clipRect (no height animation, no animateDpAsState, no animateContentSize)
+ * - Default 88% translucent dynamic theme background (zero blur, zero shadowElevation)
+ * - Bottom-right Settings (opens Android System Settings) & dynamic-accent Power buttons
+ * - Small inline uncircled edit pencil aligned right on the pager-dots row
+ * - Respects user AnimationSpeed (Standard 60 FPS / Fast / Disabled)
  */
 @Composable
 fun ControlCenterOverlayHost(
@@ -262,6 +221,7 @@ fun ControlCenterOverlayHost(
     tileHeightDp: Int = AppPreferences.DEFAULT_TILE_HEIGHT_DP,
     brightnessHeightDp: Int = AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP,
     panelOpacity: Float = AppPreferences.DEFAULT_PANEL_OPACITY,
+    animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     onRequestBluetoothPermission: (() -> Unit)? = null,
     onUpdateTileLayout: (List<TilePlacement>) -> Unit,
     onResetTileLayout: () -> Unit,
@@ -282,6 +242,8 @@ fun ControlCenterOverlayHost(
     val dismissOffsetY = remember { Animatable(0f) }
 
     var containerHeightPx by remember { mutableFloatStateOf(1600f) }
+    var brightnessSlotHeightPx by remember { mutableFloatStateOf(with(density) { (brightnessHeightDp + 22).dp.toPx() }) }
+    var fullGridHeightPx by remember { mutableFloatStateOf(with(density) { (tileHeightDp * 4 + 30).dp.toPx() }) }
     var isClosing by remember { mutableStateOf(false) }
 
     var editMode by remember { mutableStateOf(false) }
@@ -329,11 +291,27 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    val panelSpring = remember {
-        spring<Float>(
-            dampingRatio = 0.86f,
-            stiffness = Spring.StiffnessMediumLow
-        )
+    // Short, crisp GPU-friendly animation specs (zero bouncy slow springs)
+    val settleSpec: AnimationSpec<Float> = remember(animationSpeed) {
+        when (animationSpeed) {
+            AnimationSpeed.STANDARD -> tween(durationMillis = 160, easing = FastOutSlowInEasing)
+            AnimationSpeed.FAST -> tween(durationMillis = 90, easing = FastOutSlowInEasing)
+            AnimationSpeed.DISABLED -> snap()
+        }
+    }
+    val closeSpec: AnimationSpec<Float> = remember(animationSpeed) {
+        when (animationSpeed) {
+            AnimationSpeed.STANDARD -> tween(durationMillis = 140, easing = FastOutSlowInEasing)
+            AnimationSpeed.FAST -> tween(durationMillis = 80, easing = FastOutSlowInEasing)
+            AnimationSpeed.DISABLED -> snap()
+        }
+    }
+    val fadeDurationMs = remember(animationSpeed) {
+        when (animationSpeed) {
+            AnimationSpeed.STANDARD -> 140
+            AnimationSpeed.FAST -> 80
+            AnimationSpeed.DISABLED -> 0
+        }
     }
 
     fun closeSmoothly(initialVelocity: Float = 0f) {
@@ -342,12 +320,15 @@ fun ControlCenterOverlayHost(
         editMode = false
         editingTile = null
         scope.launch {
-            val target = -containerHeightPx.coerceAtLeast(900f)
-            dismissOffsetY.animateTo(
-                targetValue = target,
-                initialVelocity = initialVelocity.coerceAtMost(-900f),
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-            )
+            if (animationSpeed == AnimationSpeed.DISABLED) {
+                dismissOffsetY.snapTo(-containerHeightPx.coerceAtLeast(900f))
+            } else {
+                dismissOffsetY.animateTo(
+                    targetValue = -containerHeightPx.coerceAtLeast(900f),
+                    initialVelocity = initialVelocity.coerceAtMost(-900f),
+                    animationSpec = closeSpec
+                )
+            }
             onClose()
         }
     }
@@ -385,9 +366,9 @@ fun ControlCenterOverlayHost(
         val curDismiss = dismissOffsetY.value
         val curExpand = expandProgress.value
         val closeThresholdPx = (containerHeightPx * 0.22f).coerceIn(140f, 360f)
-        val flingExpandThreshold = 900f
-        val flingCloseThreshold = -1100f
-        val fastFlingClose = -2350f
+        val flingExpandThreshold = 850f
+        val flingCloseThreshold = -1050f
+        val fastFlingClose = -2300f
 
         when {
             curDismiss < -closeThresholdPx ||
@@ -395,41 +376,15 @@ fun ControlCenterOverlayHost(
                 (curExpand < 0.25f && velocityY < fastFlingClose) -> {
                 closeSmoothly(velocityY)
             }
-            velocityY > flingExpandThreshold -> {
-                scope.launch {
-                    dismissOffsetY.animateTo(0f, panelSpring)
-                }
-                scope.launch {
-                    expandProgress.animateTo(1f, panelSpring)
-                }
-            }
-            velocityY < flingCloseThreshold -> {
-                editMode = false
-                editingTile = null
-                scope.launch {
-                    dismissOffsetY.animateTo(0f, panelSpring)
-                }
-                scope.launch {
-                    expandProgress.animateTo(0f, panelSpring)
-                }
-            }
-            curExpand >= 0.42f -> {
-                scope.launch {
-                    dismissOffsetY.animateTo(0f, panelSpring)
-                }
-                scope.launch {
-                    expandProgress.animateTo(1f, panelSpring)
-                }
+            velocityY > flingExpandThreshold || (velocityY >= flingCloseThreshold && curExpand >= 0.42f) -> {
+                scope.launch { dismissOffsetY.animateTo(0f, settleSpec) }
+                scope.launch { expandProgress.animateTo(1f, settleSpec) }
             }
             else -> {
                 editMode = false
                 editingTile = null
-                scope.launch {
-                    dismissOffsetY.animateTo(0f, panelSpring)
-                }
-                scope.launch {
-                    expandProgress.animateTo(0f, panelSpring)
-                }
+                scope.launch { dismissOffsetY.animateTo(0f, settleSpec) }
+                scope.launch { expandProgress.animateTo(0f, settleSpec) }
             }
         }
     }
@@ -449,6 +404,9 @@ fun ControlCenterOverlayHost(
     val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !isClosing
     val showNotificationsInteractive by remember {
         derivedStateOf { expandProgress.value < 0.55f }
+    }
+    val isExpandedEnough by remember {
+        derivedStateOf { expandProgress.value > 0.35f }
     }
 
     val notificationsNestedScroll = remember(notificationsListState, gesturesEnabled) {
@@ -545,7 +503,7 @@ fun ControlCenterOverlayHost(
         AppPreferences.MIN_PANEL_OPACITY,
         AppPreferences.MAX_PANEL_OPACITY
     )
-    // Balanced ~75% translucent dynamic background (zero heavy RenderEffect blur)
+    // Default 88% translucent dynamic background (zero blur, zero shadowElevation)
     val panelSurfaceColor = tokens.panelBackground.copy(alpha = safeOpacity)
 
     val safeTileHeight = tileHeightDp.coerceIn(
@@ -553,13 +511,14 @@ fun ControlCenterOverlayHost(
         AppPreferences.MAX_TILE_HEIGHT_DP
     )
     val rowGapDp = 10.dp
-    // Stage 1 shows the first compact 2 rows of quick tiles (or 1 if page has only 1 row)
     val compactRowCount = minOf(2, maxOf(1, page0Rows.size))
-    val compactGridHeightPx = remember(safeTileHeight, compactRowCount, density) {
-        with(density) {
-            (safeTileHeight.dp * compactRowCount + rowGapDp * (compactRowCount - 1)).roundToPx()
-        }
+    val compactGridHeightDp = remember(safeTileHeight, compactRowCount) {
+        safeTileHeight.dp * compactRowCount + rowGapDp * (compactRowCount - 1)
     }
+    val compactGridHeightPx = remember(compactGridHeightDp, density) {
+        with(density) { compactGridHeightDp.toPx() }
+    }
+    val gridTopGapPx = remember(density) { with(density) { 12.dp.toPx() } }
 
     val msgPageFull = stringResource(R.string.msg_page_full)
     val msgLayoutRestored = stringResource(R.string.msg_layout_restored)
@@ -583,6 +542,7 @@ fun ControlCenterOverlayHost(
         }
     }
 
+    // Root container — strictly GPU translationY/alpha on dismiss
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -601,22 +561,22 @@ fun ControlCenterOverlayHost(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars))
+                // Navigation bar is hidden when panel is open — keep only displayCutout inset
+                .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = 16.dp)
-                .padding(top = 12.dp, bottom = 6.dp)
+                .padding(top = 12.dp, bottom = 10.dp)
         ) {
-            // 1. Unified Header + Brightness + 4x4 Grid (vertical drag works anywhere here)
+            // 1. Static Pre-measured Header (only GPU scaleX/scaleY/alpha animate)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
-                        keys = "unified_top_area",
+                        keys = "unified_header",
                         onDragDelta = ::applyPanelDrag,
                         onDragEnd = ::settleDrag
                     )
             ) {
-                // Header Row 1: Clock (scales smoothly via graphicsLayer) + Carrier name
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -645,12 +605,11 @@ fun ControlCenterOverlayHost(
                     )
                 }
 
-                // Header Row 2: Date + Signal / Wi-Fi / Pill Battery Status Cluster
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp)
-                        .padding(top = 2.dp, bottom = 10.dp),
+                        .padding(top = 2.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -661,161 +620,200 @@ fun ControlCenterOverlayHost(
                     )
                     PixelStatusCluster(systemStatus = systemStatus)
                 }
+            }
 
-                // 2. Smoothly Expanding Brightness Slider (zero recreation; height 0 -> full)
+            // 2. Pre-measured Single GPU Layer Body — ZERO Measure/Layout during Stage 1 <-> Stage 2
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                // Full-area vertical drag handler for Stage 2 open breathing space
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .expandableVerticalReveal { expandProgress.value }
-                        .graphicsLayer {
-                            val p = expandProgress.value
-                            alpha = ((p - 0.12f) / 0.68f).coerceIn(0f, 1f)
-                            translationY = (1f - p) * -14f
-                        }
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        ExpressiveBrightnessSlider(
-                            value = systemStatus.brightness,
-                            onValueChange = { value -> controller.setBrightness(value) },
-                            canWriteSettings = canWriteSettings,
-                            onRequestWriteSettings = { PermissionHelper.openWriteSettings(context) },
-                            barHeightDp = brightnessHeightDp
+                        .fillMaxSize()
+                        .panelVerticalDragInterceptor(
+                            enabled = gesturesEnabled && !showNotificationsInteractive,
+                            keys = "stage2_open_space",
+                            onDragDelta = ::applyPanelDrag,
+                            onDragEnd = ::settleDrag
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
-                }
+                )
 
-                // 3. Single Unified 4x4 Tile Grid (compact 2 rows in Stage 1 -> full 4 rows in Stage 2)
-                Box(
+                // Expanded stack: Brightness + Full 4x4 Grid + Pager Dots / Inline Edit Pencil
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .interpolatedGridHeight(compactGridHeightPx) { expandProgress.value }
+                        .panelVerticalDragInterceptor(
+                            enabled = gesturesEnabled,
+                            keys = "unified_qs_stack",
+                            onDragDelta = ::applyPanelDrag,
+                            onDragEnd = ::settleDrag
+                        )
                 ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        userScrollEnabled = expandProgress.value > 0.35f && !editMode,
+                    // Brightness Slider (always full pre-measured height; GPU alpha + translationY only)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("qs_tiles_pager"),
-                        pageSpacing = 12.dp,
-                        verticalAlignment = Alignment.Top
-                    ) { page ->
-                        val rows = if (page == 0) page0Rows else page1Rows
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(rowGapDp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (rows.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(110.dp)
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .background(tokens.surfaceCard.copy(alpha = 0.88f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.tile_empty_page),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = tokens.textSecondary
-                                    )
-                                }
-                            } else {
-                                rows.forEach { rowItems ->
-                                    val totalSpan = rowItems.sumOf { if (it.isLarge) 2 else 1 }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        rowItems.forEach { placement ->
-                                            val spec = resolveTileSpec(
-                                                id = placement.id,
-                                                systemStatus = systemStatus,
-                                                controller = controller,
-                                                context = context,
-                                                onFeedback = { showFeedbackMessage = it },
-                                                onScreenshotClick = handleScreenshotClick,
-                                                onRequestBluetoothPermission = onRequestBluetoothPermission
-                                            )
-                                            val weightVal = if (placement.isLarge) 2f else 1f
-                                            val onTileClick = {
-                                                if (editMode) editingTile = placement
-                                                else spec.onClick()
-                                            }
-                                            val onTileLongClick: (() -> Unit)? =
-                                                if (editMode) null else spec.onLongClick
+                            .onSizeChanged { if (it.height > 0) brightnessSlotHeightPx = it.height.toFloat() }
+                            .graphicsLayer {
+                                val p = expandProgress.value
+                                alpha = ((p - 0.10f) / 0.65f).coerceIn(0f, 1f)
+                                translationY = (1f - p) * -18f
+                            }
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            ExpressiveBrightnessSlider(
+                                value = systemStatus.brightness,
+                                onValueChange = { value ->
+                                    if (isExpandedEnough) controller.setBrightness(value)
+                                },
+                                canWriteSettings = canWriteSettings,
+                                onRequestWriteSettings = {
+                                    if (isExpandedEnough) PermissionHelper.openWriteSettings(context)
+                                },
+                                barHeightDp = brightnessHeightDp
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                        }
+                    }
 
-                                            if (placement.isLarge) {
-                                                ExpressiveLargeTile(
-                                                    title = spec.title,
-                                                    subtitle = spec.subtitle,
-                                                    icon = spec.icon,
-                                                    active = spec.active,
-                                                    onClick = onTileClick,
-                                                    onLongClick = onTileLongClick,
-                                                    height = safeTileHeight.dp,
-                                                    editMode = editMode,
-                                                    modifier = Modifier.weight(weightVal),
-                                                    testTag = "tile_${placement.id.name.lowercase()}"
+                    // Unified 4x4 Tile Grid: translates up into the header slot when collapsed,
+                    // clips bottom strictly in Draw phase (clipRect) — ZERO Measure/Layout passes!
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { if (it.height > 0) fullGridHeightPx = it.height.toFloat() }
+                            .graphicsLayer {
+                                val p = expandProgress.value
+                                translationY = -(1f - p) * brightnessSlotHeightPx
+                            }
+                            .drawWithContent {
+                                val p = expandProgress.value.coerceIn(0f, 1f)
+                                val minH = compactGridHeightPx.coerceIn(0f, size.height)
+                                val clipBottom = minH + (size.height - minH) * p
+                                clipRect(left = 0f, top = 0f, right = size.width, bottom = clipBottom) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                    ) {
+                        HorizontalPager(
+                            state = pagerState,
+                            userScrollEnabled = isExpandedEnough && !editMode,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("qs_tiles_pager"),
+                            pageSpacing = 12.dp,
+                            verticalAlignment = Alignment.Top
+                        ) { page ->
+                            val rows = if (page == 0) page0Rows else page1Rows
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(rowGapDp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (rows.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(110.dp)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .background(tokens.surfaceCard.copy(alpha = 0.88f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.tile_empty_page),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = tokens.textSecondary
+                                        )
+                                    }
+                                } else {
+                                    rows.forEach { rowItems ->
+                                        val totalSpan = rowItems.sumOf { if (it.isLarge) 2 else 1 }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            rowItems.forEach { placement ->
+                                                val spec = resolveTileSpec(
+                                                    id = placement.id,
+                                                    systemStatus = systemStatus,
+                                                    controller = controller,
+                                                    context = context,
+                                                    onFeedback = { showFeedbackMessage = it },
+                                                    onScreenshotClick = handleScreenshotClick,
+                                                    onRequestBluetoothPermission = onRequestBluetoothPermission
                                                 )
-                                            } else {
-                                                ExpressiveSmallTile(
-                                                    label = spec.title,
-                                                    icon = spec.icon,
-                                                    active = spec.active,
-                                                    onClick = onTileClick,
-                                                    onLongClick = onTileLongClick,
-                                                    height = safeTileHeight.dp,
-                                                    editMode = editMode,
-                                                    modifier = Modifier.weight(weightVal),
-                                                    testTag = "tile_${placement.id.name.lowercase()}"
+                                                val weightVal = if (placement.isLarge) 2f else 1f
+                                                val onTileClick = {
+                                                    if (editMode) editingTile = placement
+                                                    else spec.onClick()
+                                                }
+                                                val onTileLongClick: (() -> Unit)? =
+                                                    if (editMode) null else spec.onLongClick
+
+                                                if (placement.isLarge) {
+                                                    ExpressiveLargeTile(
+                                                        title = spec.title,
+                                                        subtitle = spec.subtitle,
+                                                        icon = spec.icon,
+                                                        active = spec.active,
+                                                        onClick = onTileClick,
+                                                        onLongClick = onTileLongClick,
+                                                        height = safeTileHeight.dp,
+                                                        editMode = editMode,
+                                                        modifier = Modifier.weight(weightVal),
+                                                        testTag = "tile_${placement.id.name.lowercase()}"
+                                                    )
+                                                } else {
+                                                    ExpressiveSmallTile(
+                                                        label = spec.title,
+                                                        icon = spec.icon,
+                                                        active = spec.active,
+                                                        onClick = onTileClick,
+                                                        onLongClick = onTileLongClick,
+                                                        height = safeTileHeight.dp,
+                                                        editMode = editMode,
+                                                        modifier = Modifier.weight(weightVal),
+                                                        testTag = "tile_${placement.id.name.lowercase()}"
+                                                    )
+                                                }
+                                            }
+                                            if (totalSpan < TileLayoutDefaults.COLS_PER_ROW) {
+                                                Spacer(
+                                                    modifier = Modifier.weight(
+                                                        (TileLayoutDefaults.COLS_PER_ROW - totalSpan).toFloat()
+                                                    )
                                                 )
                                             }
-                                        }
-                                        if (totalSpan < TileLayoutDefaults.COLS_PER_ROW) {
-                                            Spacer(
-                                                modifier = Modifier.weight(
-                                                    (TileLayoutDefaults.COLS_PER_ROW - totalSpan).toFloat()
-                                                )
-                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // 4. Pager Dots + Small Inline Edit Pencil (NO circle bg) aligned right on same row
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expandableVerticalReveal { expandProgress.value }
-                        .graphicsLayer {
-                            alpha = ((expandProgress.value - 0.30f) / 0.60f).coerceIn(0f, 1f)
-                        }
-                ) {
+                    // Pager Dots + Small Inline Edit Pencil (NO circle bg) aligned right on same row
+                    // Uses GPU alpha/translationY and scaleX instead of animateDpAsState (zero layout pass!)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp)
+                            .graphicsLayer {
+                                val p = expandProgress.value
+                                alpha = ((p - 0.30f) / 0.60f).coerceIn(0f, 1f)
+                                translationY = -(1f - p) * (brightnessSlotHeightPx * 0.45f)
+                            }
                     ) {
                         Row(
                             modifier = Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.Center,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             repeat(2) { idx ->
                                 val selected = pagerState.currentPage == idx
-                                val dotWidth by animateDpAsState(
-                                    targetValue = if (selected) 20.dp else 7.dp,
-                                    animationSpec = tween(200, easing = FastOutSlowInEasing),
-                                    label = "pager_dot_w"
-                                )
                                 Box(
                                     modifier = Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .width(dotWidth)
+                                        .width(if (selected) 20.dp else 7.dp)
                                         .height(7.dp)
                                         .clip(CircleShape)
                                         .background(
@@ -826,11 +824,12 @@ fun ControlCenterOverlayHost(
                             }
                         }
 
-                        // Small uncircled pencil icon aligned right, preserving 48.dp touch target
                         IconButton(
                             onClick = {
-                                editMode = !editMode
-                                if (!editMode) editingTile = null
+                                if (isExpandedEnough) {
+                                    editMode = !editMode
+                                    if (!editMode) editingTile = null
+                                }
                             },
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
@@ -844,82 +843,73 @@ fun ControlCenterOverlayHost(
                             )
                         }
                     }
-                }
-            }
 
-            // Edit Mode drawer (when inline pencil is toggled in expanded state)
-            AnimatedVisibility(
-                visible = editMode,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(150))
-            ) {
-                HiddenTilesDrawer(
-                    hiddenTiles = hiddenTiles,
-                    activePage = pagerState.currentPage,
-                    onAddTile = { tileId ->
-                        runCatching {
-                            val targetPage = pagerState.currentPage
-                            val currentItems = tileLayout.filter { it.page == targetPage && it.visible }
-                            val maxOrder = currentItems.maxOfOrNull { it.order } ?: -1
-                            val candidate = currentItems + tileLayout.first { it.id == tileId }
-                                .copy(visible = true, page = targetPage, order = maxOrder + 1)
-                            if (packTilesIntoRows(candidate).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
-                                showFeedbackMessage = msgPageFull
-                            } else {
-                                onUpdateTileLayout(
-                                    tileLayout.map { item ->
-                                        if (item.id == tileId) item.copy(
-                                            visible = true,
-                                            page = targetPage,
-                                            order = maxOrder + 1
-                                        ) else item
+                    // Edit Mode drawer (fade only — no height jump)
+                    AnimatedVisibility(
+                        visible = editMode,
+                        enter = fadeIn(tween(fadeDurationMs)),
+                        exit = fadeOut(tween(fadeDurationMs))
+                    ) {
+                        HiddenTilesDrawer(
+                            hiddenTiles = hiddenTiles,
+                            activePage = pagerState.currentPage,
+                            onAddTile = { tileId ->
+                                runCatching {
+                                    val targetPage = pagerState.currentPage
+                                    val currentItems = tileLayout.filter { it.page == targetPage && it.visible }
+                                    val maxOrder = currentItems.maxOfOrNull { it.order } ?: -1
+                                    val candidate = currentItems + tileLayout.first { it.id == tileId }
+                                        .copy(visible = true, page = targetPage, order = maxOrder + 1)
+                                    if (packTilesIntoRows(candidate).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
+                                        showFeedbackMessage = msgPageFull
+                                    } else {
+                                        onUpdateTileLayout(
+                                            tileLayout.map { item ->
+                                                if (item.id == tileId) item.copy(
+                                                    visible = true,
+                                                    page = targetPage,
+                                                    order = maxOrder + 1
+                                                ) else item
+                                            }
+                                        )
                                     }
-                                )
-                            }
-                        }
-                    },
-                    onResetLayout = {
-                        runCatching {
-                            onResetTileLayout()
-                            showFeedbackMessage = msgLayoutRestored
-                        }
-                    },
-                    onDone = {
-                        editMode = false
-                        editingTile = null
-                    },
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-
-            // 5. Middle Flexible Area: Notifications (Stage 1) fading smoothly into empty breathing space (Stage 2)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                // Free space drag interceptor for Stage 2 when notifications are faded out
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .panelVerticalDragInterceptor(
-                            enabled = gesturesEnabled && !showNotificationsInteractive,
-                            keys = "stage2_open_space",
-                            onDragDelta = ::applyPanelDrag,
-                            onDragEnd = ::settleDrag
+                                }
+                            },
+                            onResetLayout = {
+                                runCatching {
+                                    onResetTileLayout()
+                                    showFeedbackMessage = msgLayoutRestored
+                                }
+                            },
+                            onDone = {
+                                editMode = false
+                                editingTile = null
+                            },
+                            modifier = Modifier.padding(top = 6.dp)
                         )
-                )
+                    }
+                }
 
+                // Stage 1 Notifications layer — anchored right under top 2 compact rows via GPU translationY,
+                // slides smoothly down & fades out on GPU as expandProgress goes 0f -> 1f!
                 val showEmptyCard = !hasListenerAccess || notifications.isEmpty()
                 NotificationsSection(
                     notifications = notifications,
                     hasListenerAccess = hasListenerAccess,
                     listState = notificationsListState,
                     nestedScrollConnection = if (showNotificationsInteractive) notificationsNestedScroll else null,
-                    onNotificationClick = onNotificationClick,
-                    onDismiss = onDismissNotification,
-                    onClearAll = onClearAllNotifications,
-                    onGrantAccess = onRequestNotificationAccess,
+                    onNotificationClick = { item ->
+                        if (showNotificationsInteractive) onNotificationClick(item)
+                    },
+                    onDismiss = { key ->
+                        if (showNotificationsInteractive) onDismissNotification(key)
+                    },
+                    onClearAll = {
+                        if (showNotificationsInteractive) onClearAllNotifications()
+                    },
+                    onGrantAccess = {
+                        if (showNotificationsInteractive) onRequestNotificationAccess()
+                    },
                     headerModifier = Modifier.panelVerticalDragInterceptor(
                         enabled = gesturesEnabled && showNotificationsInteractive,
                         keys = "unified_notif_header",
@@ -928,11 +918,13 @@ fun ControlCenterOverlayHost(
                     ),
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 12.dp)
+                        .padding(top = compactGridHeightDp + 12.dp)
                         .graphicsLayer {
                             val p = expandProgress.value
-                            alpha = (1f - p * 1.85f).coerceIn(0f, 1f)
-                            translationY = p * 42f
+                            val travel = (brightnessSlotHeightPx + (fullGridHeightPx - compactGridHeightPx) + gridTopGapPx)
+                                .coerceAtLeast(180f)
+                            translationY = p * travel * 0.45f
+                            alpha = (1f - p * 1.9f).coerceIn(0f, 1f)
                         }
                         .then(
                             if (showEmptyCard && showNotificationsInteractive) {
@@ -949,10 +941,11 @@ fun ControlCenterOverlayHost(
                 )
             }
 
+            // Transient Feedback Banner (fade only)
             AnimatedVisibility(
                 visible = showFeedbackMessage != null,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150))
+                enter = fadeIn(tween(fadeDurationMs)),
+                exit = fadeOut(tween(fadeDurationMs))
             ) {
                 showFeedbackMessage?.let { msg ->
                     Box(
@@ -973,58 +966,51 @@ fun ControlCenterOverlayHost(
                 }
             }
 
-            // 6. Bottom Footer: ONLY Settings (neutral -> opens Android System Settings) & Power (dynamic accent)
-            Box(
+            // 3. Bottom Footer: ONLY Settings (neutral -> opens Android System Settings) & Power (dynamic accent)
+            // Always pre-measured; GPU alpha + translationY only!
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .expandableVerticalReveal { expandProgress.value }
                     .graphicsLayer {
                         val p = expandProgress.value
                         alpha = ((p - 0.35f) / 0.55f).coerceIn(0f, 1f)
-                        translationY = (1f - p) * 18f
+                        translationY = (1f - p) * 20f
                     }
+                    .panelVerticalDragInterceptor(
+                        enabled = gesturesEnabled,
+                        keys = "unified_footer",
+                        onDragDelta = ::applyPanelDrag,
+                        onDragEnd = ::settleDrag
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .panelVerticalDragInterceptor(
-                            enabled = gesturesEnabled,
-                            keys = "unified_footer",
-                            onDragDelta = ::applyPanelDrag,
-                            onDragEnd = ::settleDrag
-                        )
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Settings button (neutral surfaceContainerHigh -> opens native Android Settings)
-                        FooterActionCircle(
-                            icon = Icons.Rounded.Settings,
-                            contentDescription = stringResource(R.string.cd_settings),
-                            containerColor = tokens.surfaceCardElevated,
-                            contentColor = tokens.textPrimary,
-                            onClick = onOpenSettings,
-                            testTag = "footer_settings_button"
-                        )
-                        // Power button styled with dynamic theme accent (primaryContainer / onPrimaryContainer)
-                        FooterActionCircle(
-                            icon = Icons.Rounded.PowerSettingsNew,
-                            contentDescription = stringResource(R.string.cd_power_menu),
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            onClick = {
-                                if (!controller.triggerPowerDialog()) {
-                                    showPowerCard = true
-                                }
-                            },
-                            testTag = "footer_power_button"
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FooterActionCircle(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.cd_settings),
+                        containerColor = tokens.surfaceCardElevated,
+                        contentColor = tokens.textPrimary,
+                        onClick = { if (isExpandedEnough) onOpenSettings() },
+                        testTag = "footer_settings_button"
+                    )
+                    FooterActionCircle(
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        contentDescription = stringResource(R.string.cd_power_menu),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        onClick = {
+                            if (isExpandedEnough && !controller.triggerPowerDialog()) {
+                                showPowerCard = true
+                            }
+                        },
+                        testTag = "footer_power_button"
+                    )
                 }
             }
 
-            // 7. Discreet bottom pill handle (matches Pixel Android 16 screenshot)
+            // 4. Discreet bottom pill handle (matches Pixel Android 16 screenshot)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1042,11 +1028,11 @@ fun ControlCenterOverlayHost(
                     ) {
                         scope.launch {
                             if (expandProgress.value < 0.5f) {
-                                expandProgress.animateTo(1f, panelSpring)
+                                expandProgress.animateTo(1f, settleSpec)
                             } else {
                                 editMode = false
                                 editingTile = null
-                                expandProgress.animateTo(0f, panelSpring)
+                                expandProgress.animateTo(0f, settleSpec)
                             }
                         }
                     },
@@ -1062,11 +1048,11 @@ fun ControlCenterOverlayHost(
             }
         }
 
-        // Embedded in-tree Quick Edit Card (zero extra Android Window -> avoids BadTokenException)
+        // Embedded in-tree Quick Edit Card (fade only — zero extra Android Window)
         AnimatedVisibility(
             visible = editingTile != null,
-            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(150, easing = FastOutSlowInEasing))
+            enter = fadeIn(tween(fadeDurationMs, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(fadeDurationMs, easing = FastOutSlowInEasing))
         ) {
             editingTile?.let { target ->
                 val pageItems = remember(tileLayout, target.page) {
@@ -1157,11 +1143,11 @@ fun ControlCenterOverlayHost(
             }
         }
 
-        // Embedded in-tree Power Action Card
+        // Embedded in-tree Power Action Card (fade only)
         AnimatedVisibility(
             visible = showPowerCard,
-            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(150, easing = FastOutSlowInEasing))
+            enter = fadeIn(tween(fadeDurationMs, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(fadeDurationMs, easing = FastOutSlowInEasing))
         ) {
             PowerActionOverlayCard(
                 onOpenAccessibility = { PermissionHelper.openAccessibilitySettings(context) },
@@ -1193,7 +1179,6 @@ private fun PixelStatusCluster(systemStatus: SystemStatus) {
             tint = tokens.textPrimary,
             modifier = Modifier.size(16.dp)
         )
-        // Compact Android 16 Pixel pill battery badge
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))

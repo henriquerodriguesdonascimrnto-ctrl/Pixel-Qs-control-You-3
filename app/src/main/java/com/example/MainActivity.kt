@@ -51,6 +51,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.AnimationSpeed
 import com.example.data.AppLanguage
 import com.example.data.BackupManager
 import com.example.data.LocaleHelper
@@ -116,18 +117,24 @@ class MainActivity : ComponentActivity() {
             var showInAppPanel by remember { mutableStateOf(false) }
             val snackbarHostState = remember { SnackbarHostState() }
 
-            // Hide native status bar while in-app Control Center preview is open; restore on close
+            // Hide status bar & bottom navigation/gesture bar while in-app Control Center preview is open
             DisposableEffect(showInAppPanel) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 if (showInAppPanel) {
                     controller.systemBarsBehavior =
                         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    controller.hide(WindowInsetsCompat.Type.statusBars())
+                    controller.hide(
+                        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+                    )
                 } else {
-                    controller.show(WindowInsetsCompat.Type.statusBars())
+                    controller.show(
+                        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+                    )
                 }
                 onDispose {
-                    controller.show(WindowInsetsCompat.Type.statusBars())
+                    controller.show(
+                        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+                    )
                 }
             }
 
@@ -305,8 +312,17 @@ class MainActivity : ComponentActivity() {
                                                 onChangePanelOpacity = {
                                                     viewModel.setPanelOpacity(it)
                                                 },
+                                                onResetPanelOpacity = {
+                                                    viewModel.resetPanelOpacity()
+                                                },
+                                                onChangeAnimationSpeed = {
+                                                    viewModel.setAnimationSpeed(it)
+                                                },
                                                 onResetDimensions = {
                                                     viewModel.resetDimensions()
+                                                },
+                                                onResetAllSettings = {
+                                                    viewModel.resetAllSettings()
                                                 },
                                                 onExportBackup = {
                                                     exportBackupLauncher.launch(BackupManager.SUGGESTED_FILENAME)
@@ -325,17 +341,32 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // Live in-app Control Center preview
+                            // Live in-app Control Center preview (GPU slide/fade respecting animation speed)
+                            val previewEnterSpec = when (prefs.animationSpeed) {
+                                AnimationSpeed.STANDARD -> tween<androidx.compose.ui.unit.IntOffset>(160, easing = FastOutSlowInEasing)
+                                AnimationSpeed.FAST -> tween(90, easing = FastOutSlowInEasing)
+                                AnimationSpeed.DISABLED -> snap()
+                            }
+                            val previewExitSpec = when (prefs.animationSpeed) {
+                                AnimationSpeed.STANDARD -> tween<androidx.compose.ui.unit.IntOffset>(140, easing = FastOutSlowInEasing)
+                                AnimationSpeed.FAST -> tween(80, easing = FastOutSlowInEasing)
+                                AnimationSpeed.DISABLED -> snap()
+                            }
+                            val previewFadeSpec = when (prefs.animationSpeed) {
+                                AnimationSpeed.STANDARD -> tween<Float>(160, easing = FastOutSlowInEasing)
+                                AnimationSpeed.FAST -> tween(90, easing = FastOutSlowInEasing)
+                                AnimationSpeed.DISABLED -> snap()
+                            }
                             AnimatedVisibility(
                                 visible = showInAppPanel,
                                 enter = slideInVertically(
                                     initialOffsetY = { -it },
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                ) + fadeIn(tween(180)),
+                                    animationSpec = previewEnterSpec
+                                ) + fadeIn(previewFadeSpec),
                                 exit = slideOutVertically(
                                     targetOffsetY = { -it },
-                                    animationSpec = tween(190, easing = FastOutSlowInEasing)
-                                ) + fadeOut(tween(150))
+                                    animationSpec = previewExitSpec
+                                ) + fadeOut(previewFadeSpec)
                             ) {
                                 BackHandler(enabled = showInAppPanel) {
                                     showInAppPanel = false
@@ -350,6 +381,7 @@ class MainActivity : ComponentActivity() {
                                     tileHeightDp = prefs.tileHeightDp,
                                     brightnessHeightDp = prefs.brightnessHeightDp,
                                     panelOpacity = prefs.panelOpacity,
+                                    animationSpeed = prefs.animationSpeed,
                                     onRequestBluetoothPermission = requestBluetoothPermission,
                                     onUpdateTileLayout = { updated ->
                                         viewModel.updateTileLayout(updated)
@@ -380,7 +412,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.2 Beta 3"
+                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.2.5 Beta 3"
                             AnimatedVisibility(
                                 visible = showSplash,
                                 enter = fadeIn(snap()),

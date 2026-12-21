@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">Centro en 2 etapas • Material 3 Expressive</string>
-    <string name="splash_version">v3.2 Beta 3</string>
+    <string name="splash_version">v3.2.5 Beta 3</string>
 
     <!-- Servicio y Accesibilidad -->
     <string name="service_notification_channel_name">Servicio Pixel Qs</string>
@@ -54,9 +54,20 @@
     <string name="settings_tile_height_label">Altura de Accesos (Tiles / Píldoras)</string>
     <string name="settings_brightness_height_label">Altura de la Barra de Brillo</string>
     <string name="settings_dimensions_reset">Restaurar estándar</string>
-    <string name="settings_opacity_label">Opacidad del panel</string>
+    <string name="settings_opacity_label">Opacidad del fondo</string>
+    <string name="settings_opacity_reset">Restaurar estándar</string>
+    <string name="settings_anim_speed_title">Velocidad de animaciones</string>
+    <string name="settings_anim_speed_desc">Ajusta la respuesta al abrir, cerrar y expandir el Centro</string>
+    <string name="anim_speed_standard">Estándar (60 FPS)</string>
+    <string name="anim_speed_fast">Rápida</string>
+    <string name="anim_speed_disabled">Desactivada (Instantánea)</string>
+    <string name="settings_reset_all_button">Restaurar ajustes predeterminados</string>
+    <string name="settings_reset_all_dialog_title">¿Restaurar ajustes predeterminados?</string>
+    <string name="settings_reset_all_dialog_desc">Esto restablecerá apariencia, opacidad del fondo (88%), velocidad de animaciones, dimensiones y gestos a los valores de fábrica.</string>
+    <string name="settings_reset_all_confirm">Restaurar</string>
+    <string name="settings_reset_all_cancel">Cancelar</string>
     <string name="settings_backup_title">Copia y Restauración</string>
-    <string name="settings_backup_desc">Exporta o importa dimensiones, colores, opacidad, orden de bloques y gestos en un archivo .json</string>
+    <string name="settings_backup_desc">Exporta o importa dimensiones, colores, opacidad, velocidad de animaciones, orden de bloques y gestos en un archivo .json</string>
     <string name="settings_backup_export">Exportar (.json)</string>
     <string name="settings_backup_import">Importar (.json)</string>
     <string name="settings_dynamic_wp_title">Color Dinámico Automático (Fondo)</string>
@@ -192,4 +203,5 @@
     <string name="msg_backup_import_ok">¡Copia restaurada y aplicada!</string>
     <string name="msg_backup_import_invalid">Archivo de copia inválido o incompatible.</string>
     <string name="msg_backup_import_err">No se pudo leer el archivo seleccionado.</string>
+    <string name="msg_settings_reset_ok">¡Ajustes predeterminados restaurados!</string>
 </resources>

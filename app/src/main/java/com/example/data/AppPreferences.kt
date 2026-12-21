@@ -57,6 +57,8 @@ class AppPreferences private constructor(context: Context) {
             .coerceIn(0, TriggerPosition.entries.lastIndex)
         val langOrdinal = prefs.getInt(KEY_APP_LANGUAGE, AppLanguage.SYSTEM.ordinal)
             .coerceIn(0, AppLanguage.entries.lastIndex)
+        val animSpeedOrdinal = prefs.getInt(KEY_ANIMATION_SPEED, AnimationSpeed.STANDARD.ordinal)
+            .coerceIn(0, AnimationSpeed.entries.lastIndex)
         val hasHex = prefs.contains(KEY_LAST_WALLPAPER_HEX)
         val layoutRaw = prefs.getString(KEY_TILE_LAYOUT, null)
         return AppPrefsSnapshot(
@@ -71,6 +73,7 @@ class AppPreferences private constructor(context: Context) {
             tileHeightDp = prefs.getInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP).coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP),
             brightnessHeightDp = prefs.getInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP).coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP),
             panelOpacity = prefs.getFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY).coerceIn(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY),
+            animationSpeed = AnimationSpeed.entries[animSpeedOrdinal],
             showTriggerGuide = prefs.getBoolean(KEY_SHOW_TRIGGER_GUIDE, false),
             serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false),
             themeMode = ThemeMode.entries[themeOrdinal],
@@ -193,19 +196,68 @@ class AppPreferences private constructor(context: Context) {
         )
     }
 
+    fun resetPanelOpacity() {
+        setPanelOpacity(DEFAULT_PANEL_OPACITY)
+    }
+
+    fun setAnimationSpeed(speed: AnimationSpeed) {
+        updateAsync(
+            transform = { it.copy(animationSpeed = speed) },
+            persist = { putInt(KEY_ANIMATION_SPEED, speed.ordinal) }
+        )
+    }
+
     fun resetDimensions() {
         updateAsync(
             transform = {
                 it.copy(
                     tileHeightDp = DEFAULT_TILE_HEIGHT_DP,
-                    brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP,
-                    panelOpacity = DEFAULT_PANEL_OPACITY
+                    brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP
                 )
             },
             persist = {
                 putInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP)
                 putInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP)
+            }
+        )
+    }
+
+    fun resetAllSettings() {
+        val defaultLayout = TileLayoutDefaults.defaultPlacements()
+        val serializedLayout = TileLayoutDefaults.serialize(defaultLayout)
+        updateAsync(
+            transform = { current ->
+                current.copy(
+                    activePaletteId = "lavanda_pixel",
+                    dynamicWallpaperEnabled = true,
+                    amoledDeepBlack = false,
+                    blockSystemShade = true,
+                    triggerPosition = TriggerPosition.FULL,
+                    triggerHeightDp = 40,
+                    tileHeightDp = DEFAULT_TILE_HEIGHT_DP,
+                    brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP,
+                    panelOpacity = DEFAULT_PANEL_OPACITY,
+                    animationSpeed = AnimationSpeed.STANDARD,
+                    showTriggerGuide = false,
+                    themeMode = ThemeMode.SYSTEM,
+                    tileLayout = defaultLayout,
+                    prefsLoaded = true
+                )
+            },
+            persist = {
+                putString(KEY_PALETTE_ID, "lavanda_pixel")
+                putBoolean(KEY_DYNAMIC_WALLPAPER, true)
+                putBoolean(KEY_AMOLED_DEEP_BLACK, false)
+                putBoolean(KEY_BLOCK_SYSTEM_SHADE, true)
+                putInt(KEY_TRIGGER_POSITION, TriggerPosition.FULL.ordinal)
+                putInt(KEY_TRIGGER_HEIGHT_DP, 40)
+                putInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP)
+                putInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP)
                 putFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY)
+                putInt(KEY_ANIMATION_SPEED, AnimationSpeed.STANDARD.ordinal)
+                putBoolean(KEY_SHOW_TRIGGER_GUIDE, false)
+                putInt(KEY_THEME_MODE, ThemeMode.SYSTEM.ordinal)
+                putString(KEY_TILE_LAYOUT, serializedLayout)
             }
         )
     }
@@ -235,6 +287,7 @@ class AppPreferences private constructor(context: Context) {
                     tileHeightDp = safeTileH,
                     brightnessHeightDp = safeBrightH,
                     panelOpacity = safeOpacity,
+                    animationSpeed = restored.animationSpeed,
                     showTriggerGuide = restored.showTriggerGuide,
                     themeMode = restored.themeMode,
                     tileLayout = normalizedLayout,
@@ -252,6 +305,7 @@ class AppPreferences private constructor(context: Context) {
                 putInt(KEY_TILE_HEIGHT_DP, safeTileH)
                 putInt(KEY_BRIGHTNESS_HEIGHT_DP, safeBrightH)
                 putFloat(KEY_PANEL_OPACITY, safeOpacity)
+                putInt(KEY_ANIMATION_SPEED, restored.animationSpeed.ordinal)
                 putBoolean(KEY_SHOW_TRIGGER_GUIDE, restored.showTriggerGuide)
                 putInt(KEY_THEME_MODE, restored.themeMode.ordinal)
                 putString(KEY_TILE_LAYOUT, serializedLayout)
@@ -316,7 +370,8 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_TRIGGER_HEIGHT_DP = "trigger_height_dp_v3"
         private const val KEY_TILE_HEIGHT_DP = "tile_height_dp_v31"
         private const val KEY_BRIGHTNESS_HEIGHT_DP = "brightness_height_dp_v31"
-        private const val KEY_PANEL_OPACITY = "panel_opacity_v32"
+        private const val KEY_PANEL_OPACITY = "panel_opacity_v325"
+        private const val KEY_ANIMATION_SPEED = "animation_speed_v325"
         private const val KEY_SHOW_TRIGGER_GUIDE = "show_trigger_guide"
         private const val KEY_SERVICE_ENABLED = "service_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -332,8 +387,8 @@ class AppPreferences private constructor(context: Context) {
         const val MIN_BRIGHTNESS_HEIGHT_DP = 36
         const val MAX_BRIGHTNESS_HEIGHT_DP = 68
 
-        const val DEFAULT_PANEL_OPACITY = 0.75f
-        const val MIN_PANEL_OPACITY = 0.45f
+        const val DEFAULT_PANEL_OPACITY = 0.88f
+        const val MIN_PANEL_OPACITY = 0.60f
         const val MAX_PANEL_OPACITY = 1.0f
 
         @Volatile

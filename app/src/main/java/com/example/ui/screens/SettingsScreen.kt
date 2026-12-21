@@ -46,9 +46,11 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,9 +62,12 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AnimationSpeed
 import com.example.data.AppLanguage
 import com.example.data.AppPreferences
 import com.example.data.AppPrefsSnapshot
@@ -105,7 +111,10 @@ fun SettingsScreen(
     onChangeTileHeight: (Int) -> Unit,
     onChangeBrightnessHeight: (Int) -> Unit,
     onChangePanelOpacity: (Float) -> Unit,
+    onResetPanelOpacity: () -> Unit,
+    onChangeAnimationSpeed: (AnimationSpeed) -> Unit,
     onResetDimensions: () -> Unit,
+    onResetAllSettings: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRefreshWallpaperNow: () -> Unit,
@@ -116,6 +125,7 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
 
     val tokens = PixelQsThemeTokens.current
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
     val darkPreview = when (prefs.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
@@ -609,9 +619,26 @@ fun SettingsScreen(
                 )
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Background Opacity card (60%–100%, default 88%) with inline "Restore Default" button
+            OpacityControlCard(
+                panelOpacity = prefs.panelOpacity,
+                onChangePanelOpacity = onChangePanelOpacity,
+                onResetPanelOpacity = onResetPanelOpacity
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Animation Speed selector (Standard 60 FPS / Fast / Disabled Instant)
+            AnimationSpeedCard(
+                selectedSpeed = prefs.animationSpeed,
+                onSelectSpeed = onChangeAnimationSpeed
+            )
+
             Spacer(modifier = Modifier.height(16.dp))
 
-            // NEW v3.2 Beta 3 exclusive highlighted card: Dimensions / Height / Opacity customization
+            // Dimensions / Height customization (Tiles & Brightness Bar)
             DimensionsCustomizationCard(
                 tileHeightDp = prefs.tileHeightDp,
                 brightnessHeightDp = prefs.brightnessHeightDp,
@@ -619,7 +646,6 @@ fun SettingsScreen(
                 highlightBrush = dimensionsHighlightBrush,
                 onChangeTileHeight = onChangeTileHeight,
                 onChangeBrightnessHeight = onChangeBrightnessHeight,
-                onChangePanelOpacity = onChangePanelOpacity,
                 onResetDimensions = onResetDimensions
             )
 
@@ -678,7 +704,32 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Discreet version footer showing exact package version ("Versão v3.1 Beta 2")
+            // Restore All Default Settings button with confirmation dialog
+            OutlinedButton(
+                onClick = { showResetConfirmDialog = true },
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("reset_all_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = null,
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_reset_all_button),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.textPrimary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Discreet version footer showing exact package version ("Versão v3.2.5 Beta 3")
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
@@ -703,6 +754,241 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(28.dp))
         }
     }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            containerColor = tokens.surfaceCard,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_reset_all_dialog_title),
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.settings_reset_all_dialog_desc),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showResetConfirmDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_reset_all_cancel),
+                        color = tokens.textSecondary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirmDialog = false
+                        onResetAllSettings()
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.accentPrimary,
+                        contentColor = tokens.onAccentPrimary
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_reset_all_settings_button")
+                ) {
+                    Text(text = stringResource(R.string.settings_reset_all_confirm))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun OpacityControlCard(
+    panelOpacity: Float,
+    onChangePanelOpacity: (Float) -> Unit,
+    onResetPanelOpacity: () -> Unit
+) {
+    val tokens = PixelQsThemeTokens.current
+    val safeOpacity = panelOpacity.coerceIn(
+        AppPreferences.MIN_PANEL_OPACITY,
+        AppPreferences.MAX_PANEL_OPACITY
+    )
+    val opacityPercent = (safeOpacity * 100f).roundToInt()
+    val defaultPercent = (AppPreferences.DEFAULT_PANEL_OPACITY * 100f).roundToInt()
+    val isDefault = opacityPercent == defaultPercent
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(tokens.surfaceCard)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.tileActive),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Opacity,
+                    contentDescription = null,
+                    tint = tokens.onTileActive,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.settings_opacity_label),
+                style = MaterialTheme.typography.titleMedium,
+                color = tokens.textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.tileActive)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "$opacityPercent%",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = tokens.onTileActive
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Slider(
+                value = opacityPercent.toFloat(),
+                onValueChange = { next ->
+                    val clampedPct = next.roundToInt().coerceIn(60, 100)
+                    onChangePanelOpacity(clampedPct / 100f)
+                },
+                valueRange = 60f..100f,
+                steps = 39,
+                colors = SliderDefaults.colors(
+                    thumbColor = tokens.accentPrimary,
+                    activeTrackColor = tokens.accentPrimary,
+                    inactiveTrackColor = tokens.tileInactive
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("slider_panel_opacity")
+            )
+            OutlinedButton(
+                onClick = onResetPanelOpacity,
+                enabled = !isDefault,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("reset_opacity_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_opacity_reset),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isDefault) tokens.textSecondary else tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimationSpeedCard(
+    selectedSpeed: AnimationSpeed,
+    onSelectSpeed: (AnimationSpeed) -> Unit
+) {
+    val tokens = PixelQsThemeTokens.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(tokens.surfaceCard)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.tileActive),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Speed,
+                    contentDescription = null,
+                    tint = tokens.onTileActive,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_anim_speed_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.settings_anim_speed_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AnimationSpeed.entries.forEach { speed ->
+                val selected = selectedSpeed == speed
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) tokens.tileActive else tokens.surfaceCardElevated)
+                        .testTag("anim_speed_${speed.name.lowercase()}")
+                        .clickable { onSelectSpeed(speed) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(speed.labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) tokens.onTileActive else tokens.textPrimary
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = tokens.onTileActive,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -713,7 +999,6 @@ private fun DimensionsCustomizationCard(
     highlightBrush: Brush,
     onChangeTileHeight: (Int) -> Unit,
     onChangeBrightnessHeight: (Int) -> Unit,
-    onChangePanelOpacity: (Float) -> Unit,
     onResetDimensions: () -> Unit
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -726,10 +1011,8 @@ private fun DimensionsCustomizationCard(
         AppPreferences.MIN_PANEL_OPACITY,
         AppPreferences.MAX_PANEL_OPACITY
     )
-    val opacityPercent = (safeOpacity * 100f).roundToInt()
     val isDefault = safeTileH == AppPreferences.DEFAULT_TILE_HEIGHT_DP &&
-        safeBrightH == AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP &&
-        opacityPercent == (AppPreferences.DEFAULT_PANEL_OPACITY * 100f).roundToInt()
+        safeBrightH == AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP
 
     val tileCorner = (safeTileH * 0.34f).coerceIn(16f, 26f).dp
     val brightnessOuterCorner = (safeBrightH * 0.33f).dp
@@ -852,60 +1135,6 @@ private fun DimensionsCustomizationCard(
                     inactiveTrackColor = tokens.tileInactive
                 ),
                 modifier = Modifier.testTag("slider_brightness_height")
-            )
-        }
-
-        // Slider 3: Translucent Panel Opacity (45% - 100%, default 75%)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Opacity,
-                        contentDescription = null,
-                        tint = tokens.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.settings_opacity_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = tokens.textPrimary
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tokens.tileActive)
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        text = "$opacityPercent%",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = tokens.onTileActive
-                    )
-                }
-            }
-            Slider(
-                value = safeOpacity,
-                onValueChange = { next ->
-                    val stepped = (next * 20f).roundToInt() / 20f
-                    onChangePanelOpacity(stepped.coerceIn(AppPreferences.MIN_PANEL_OPACITY, AppPreferences.MAX_PANEL_OPACITY))
-                },
-                valueRange = AppPreferences.MIN_PANEL_OPACITY..AppPreferences.MAX_PANEL_OPACITY,
-                steps = 10,
-                colors = SliderDefaults.colors(
-                    thumbColor = tokens.accentPrimary,
-                    activeTrackColor = tokens.accentPrimary,
-                    inactiveTrackColor = tokens.tileInactive
-                ),
-                modifier = Modifier.testTag("slider_panel_opacity")
             )
         }
 

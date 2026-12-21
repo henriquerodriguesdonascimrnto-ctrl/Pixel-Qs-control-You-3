@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.data.AnimationSpeed
 import com.example.data.AppLanguage
 import com.example.data.AppPreferences
 import com.example.data.AppPrefsSnapshot
@@ -139,8 +140,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.setPanelOpacity(opacity)
     }
 
+    fun resetPanelOpacity() {
+        prefs.resetPanelOpacity()
+    }
+
+    fun setAnimationSpeed(speed: AnimationSpeed) {
+        prefs.setAnimationSpeed(speed)
+    }
+
     fun resetDimensions() {
         prefs.resetDimensions()
+    }
+
+    fun resetAllSettings() {
+        prefs.resetAllSettings()
+        _statusBannerRes.value = R.string.msg_settings_reset_ok
     }
 
     fun exportBackup(uri: Uri) {

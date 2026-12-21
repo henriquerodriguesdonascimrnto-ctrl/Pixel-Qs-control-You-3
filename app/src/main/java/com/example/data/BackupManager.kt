@@ -102,6 +102,7 @@ object BackupManager {
                     AppPreferences.MAX_PANEL_OPACITY
                 ).toDouble()
             )
+            put("animationSpeed", snapshot.animationSpeed.name)
 
             val tilesArray = JSONArray()
             snapshot.tileLayout.forEach { placement ->
@@ -130,6 +131,7 @@ object BackupManager {
                 "tileHeightDp",
                 "brightnessHeightDp",
                 "panelOpacity",
+                "animationSpeed",
                 "tileLayout",
                 "themeMode",
                 "triggerHeightDp",
@@ -148,6 +150,7 @@ object BackupManager {
             val appLanguage = parseEnum(root.optString("appLanguage"), fallback.appLanguage)
             val themeMode = parseEnum(root.optString("themeMode"), fallback.themeMode)
             val triggerPosition = parseEnum(root.optString("triggerPosition"), fallback.triggerPosition)
+            val animationSpeed = parseEnum(root.optString("animationSpeed"), fallback.animationSpeed)
 
             val triggerHeight = if (root.has("triggerHeightDp")) {
                 root.optInt("triggerHeightDp", fallback.triggerHeightDp).coerceIn(24, 64)
@@ -192,6 +195,7 @@ object BackupManager {
                 tileHeightDp = tileHeight,
                 brightnessHeightDp = brightnessHeight,
                 panelOpacity = panelOpacity,
+                animationSpeed = animationSpeed,
                 showTriggerGuide = if (root.has("showTriggerGuide")) {
                     root.optBoolean("showTriggerGuide", fallback.showTriggerGuide)
                 } else fallback.showTriggerGuide,

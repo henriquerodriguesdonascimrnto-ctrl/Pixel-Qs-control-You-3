@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">2-stage control center • Material 3 Expressive</string>
-    <string name="splash_version">v3.2 Beta 3</string>
+    <string name="splash_version">v3.2.5 Beta 3</string>
 
     <!-- Service & Accessibility -->
     <string name="service_notification_channel_name">Pixel Qs Service</string>
@@ -54,9 +54,20 @@
     <string name="settings_tile_height_label">Tiles &amp; Pills height</string>
     <string name="settings_brightness_height_label">Brightness bar height</string>
     <string name="settings_dimensions_reset">Reset default</string>
-    <string name="settings_opacity_label">Panel opacity</string>
+    <string name="settings_opacity_label">Background opacity</string>
+    <string name="settings_opacity_reset">Restore default</string>
+    <string name="settings_anim_speed_title">Animation speed</string>
+    <string name="settings_anim_speed_desc">Tune Control Center open, close, and expand responsiveness</string>
+    <string name="anim_speed_standard">Standard (60 FPS)</string>
+    <string name="anim_speed_fast">Fast</string>
+    <string name="anim_speed_disabled">Disabled (Instant)</string>
+    <string name="settings_reset_all_button">Restore default settings</string>
+    <string name="settings_reset_all_dialog_title">Restore default settings?</string>
+    <string name="settings_reset_all_dialog_desc">This will reset appearance, background opacity (88%), animation speed, dimensions, and gesture settings back to factory defaults.</string>
+    <string name="settings_reset_all_confirm">Restore</string>
+    <string name="settings_reset_all_cancel">Cancel</string>
     <string name="settings_backup_title">Backup &amp; Restore</string>
-    <string name="settings_backup_desc">Export or import all heights, colors, opacity, tile layout, and gesture preferences as a .json file</string>
+    <string name="settings_backup_desc">Export or import all heights, colors, opacity, animation speed, tile layout, and gesture preferences as a .json file</string>
     <string name="settings_backup_export">Export (.json)</string>
     <string name="settings_backup_import">Import (.json)</string>
     <string name="settings_dynamic_wp_title">Automatic Dynamic Color (Wallpaper)</string>
@@ -192,4 +203,5 @@
     <string name="msg_backup_import_ok">Backup restored and applied!</string>
     <string name="msg_backup_import_invalid">Invalid or incompatible backup file.</string>
     <string name="msg_backup_import_err">Could not read the selected file.</string>
+    <string name="msg_settings_reset_ok">Default settings restored!</string>
 </resources>

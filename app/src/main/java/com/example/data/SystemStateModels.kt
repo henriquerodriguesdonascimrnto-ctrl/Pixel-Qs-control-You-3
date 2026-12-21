@@ -11,6 +11,12 @@ enum class ThemeMode(@StringRes val labelRes: Int) {
     DARK(R.string.theme_dark)
 }
 
+enum class AnimationSpeed(@StringRes val labelRes: Int) {
+    STANDARD(R.string.anim_speed_standard),
+    FAST(R.string.anim_speed_fast),
+    DISABLED(R.string.anim_speed_disabled)
+}
+
 enum class AppLanguage {
     SYSTEM,
     EN,
@@ -180,7 +186,8 @@ data class AppPrefsSnapshot(
     val triggerHeightDp: Int = 40,
     val tileHeightDp: Int = 64,
     val brightnessHeightDp: Int = 48,
-    val panelOpacity: Float = 0.75f,
+    val panelOpacity: Float = 0.88f,
+    val animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     val showTriggerGuide: Boolean = false,
     val serviceEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

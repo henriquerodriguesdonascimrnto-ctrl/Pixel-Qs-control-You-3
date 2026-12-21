@@ -50,8 +50,8 @@ import com.example.R
 import com.example.ui.theme.PixelQsThemeTokens
 
 private val FastExpressiveTween = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
-private val FastDpTween = tween<Dp>(durationMillis = 200, easing = FastOutSlowInEasing)
-private val FastColorTween = tween<androidx.compose.ui.graphics.Color>(durationMillis = 200, easing = FastOutSlowInEasing)
+private val FastDpTween = tween<Dp>(durationMillis = 160, easing = FastOutSlowInEasing)
+private val FastColorTween = tween<androidx.compose.ui.graphics.Color>(durationMillis = 160, easing = FastOutSlowInEasing)
 
 /**
  * Large 2-column Material 3 Expressive tile (icon + title + subtitle).

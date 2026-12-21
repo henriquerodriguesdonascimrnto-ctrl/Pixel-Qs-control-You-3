@@ -49,6 +49,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.MainActivity
 import com.example.R
+import com.example.data.AnimationSpeed
 import com.example.data.AppPreferences
 import com.example.data.BatteryMonitor
 import com.example.data.LocaleHelper
@@ -488,8 +489,10 @@ class ControlCenterService : Service() {
     private fun applyFullscreenImmersive(view: View) {
         view.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && view.isAttachedToWindow) {
@@ -497,7 +500,7 @@ class ControlCenterService : Service() {
                 view.windowInsetsController?.apply {
                     systemBarsBehavior =
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    hide(WindowInsets.Type.statusBars())
+                    hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 }
             }
         }
@@ -507,7 +510,9 @@ class ControlCenterService : Service() {
     private fun restoreStatusBar(view: View) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && view.isAttachedToWindow) {
-                view.windowInsetsController?.show(WindowInsets.Type.statusBars())
+                view.windowInsetsController?.show(
+                    WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+                )
             }
             view.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
         }
@@ -610,6 +615,7 @@ class ControlCenterService : Service() {
                             tileHeightDp = snap.tileHeightDp,
                             brightnessHeightDp = snap.brightnessHeightDp,
                             panelOpacity = snap.panelOpacity,
+                            animationSpeed = snap.animationSpeed,
                             onRequestBluetoothPermission = {
                                 hidePanel(immediate = true)
                                 val appDetails = Intent(
@@ -690,18 +696,29 @@ class ControlCenterService : Service() {
         runCatching {
             wm.updateViewLayout(view, buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true))
         }
+        val openDurationMs = when (prefs.state.value.animationSpeed) {
+            AnimationSpeed.STANDARD -> OPEN_ANIM_MS
+            AnimationSpeed.FAST -> OPEN_ANIM_FAST_MS
+            AnimationSpeed.DISABLED -> 0L
+        }
+
         view.animate().cancel()
         view.visibility = View.VISIBLE
-        view.alpha = 0f
-        view.translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.08f
         applyFullscreenImmersive(view)
-        view.animate()
-            .translationY(0f)
-            .alpha(1f)
-            .setDuration(OPEN_ANIM_MS)
-            .setInterpolator(DecelerateInterpolator(1.6f))
-            .withLayer()
-            .start()
+        if (openDurationMs == 0L) {
+            view.alpha = 1f
+            view.translationY = 0f
+        } else {
+            view.alpha = 0f
+            view.translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.08f
+            view.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(openDurationMs)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .withLayer()
+                .start()
+        }
     }
 
     private fun hidePanel(immediate: Boolean = false) {
@@ -722,8 +739,14 @@ class ControlCenterService : Service() {
             return
         }
 
+        val closeDurationMs = when (prefs.state.value.animationSpeed) {
+            AnimationSpeed.STANDARD -> CLOSE_ANIM_MS
+            AnimationSpeed.FAST -> CLOSE_ANIM_FAST_MS
+            AnimationSpeed.DISABLED -> 0L
+        }
+
         view.animate().cancel()
-        if (immediate) {
+        if (immediate || closeDurationMs == 0L) {
             isClosing = false
             view.alpha = 0f
             view.translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.12f
@@ -739,7 +762,7 @@ class ControlCenterService : Service() {
         view.animate()
             .translationY(-resources.displayMetrics.heightPixels.toFloat() * 0.10f)
             .alpha(0f)
-            .setDuration(CLOSE_ANIM_MS)
+            .setDuration(closeDurationMs)
             .setInterpolator(AccelerateInterpolator(1.4f))
             .withLayer()
             .withEndAction {
@@ -803,8 +826,10 @@ class ControlCenterService : Service() {
         private const val NOTIFICATION_ID = 1601
         private const val TRIGGER_GUARD_WINDOW_MS = 1800L
         private const val CLOSE_DEBOUNCE_MS = 450L
-        private const val OPEN_ANIM_MS = 200L
-        private const val CLOSE_ANIM_MS = 160L
+        private const val OPEN_ANIM_MS = 160L
+        private const val CLOSE_ANIM_MS = 140L
+        private const val OPEN_ANIM_FAST_MS = 90L
+        private const val CLOSE_ANIM_FAST_MS = 80L
         private const val GUIDE_FLASH_DURATION_MS = 3000L
         const val MIN_TRIGGER_HEIGHT_DP = 24
         const val MAX_TRIGGER_HEIGHT_DP = 64
