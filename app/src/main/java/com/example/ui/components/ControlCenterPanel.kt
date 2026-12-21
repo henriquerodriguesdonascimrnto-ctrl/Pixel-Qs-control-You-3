@@ -91,7 +91,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -135,68 +134,65 @@ private const val STAGE_CLOSED = 0f
 private const val STAGE_ONE = 1f
 private const val STAGE_TWO = 2f
 
-// Native Pixel fling physics thresholds (px/s)
-private const val FLING_CLOSE_FROM_STAGE2_VY = -1800f
-private const val FLING_COLLAPSE_FROM_STAGE2_VY = -550f
-private const val FLING_CLOSE_FROM_STAGE1_VY = -420f
-private const val FLING_EXPAND_VY = 750f
-
 /**
  * Intercepts vertical drags on PointerEventPass.Initial so users can drag anywhere
- * on the Control Center (including free areas, header, tiles, and gaps) with VelocityTracker,
- * while preserving taps, long presses, horizontal pager swipes, and notification swipes.
+ * on the Control Center (including free areas, header, tiles, and gaps) with zero velocity/fling
+ * delay, while preserving taps, long presses, horizontal pager swipes, and notification swipes.
  */
 private fun Modifier.panelVerticalDragInterceptor(
     enabled: Boolean,
     keys: Any?,
     onDragStart: () -> Unit = {},
     onDragDelta: (Float) -> Unit,
-    onDragEnd: (velocityY: Float) -> Unit
+    onDragEnd: () -> Unit
 ): Modifier = this.pointerInput(enabled, keys) {
     if (!enabled) return@pointerInput
     val touchSlop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val velocityTracker = VelocityTracker()
-        velocityTracker.addPosition(down.uptimeMillis, down.position)
-
         var totalDx = 0f
         var totalDy = 0f
         var axis = DragAxis.UNDECIDED
         var captured = false
+        var ended = false
 
-        while (true) {
-            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) {
+        try {
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    if (captured) {
+                        ended = true
+                        change.consume()
+                        onDragEnd()
+                    }
+                    break
+                }
+
+                val delta = change.positionChange()
+                totalDx += delta.x
+                totalDy += delta.y
+
+                if (axis == DragAxis.UNDECIDED) {
+                    if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
+                        axis = DragAxis.HORIZONTAL
+                    } else if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx) * 1.15f) {
+                        axis = DragAxis.VERTICAL
+                        captured = true
+                        onDragStart()
+                    }
+                }
+
+                if (axis == DragAxis.HORIZONTAL) break
+
                 if (captured) {
-                    val vy = velocityTracker.calculateVelocity().y
                     change.consume()
-                    onDragEnd(vy)
-                }
-                break
-            }
-
-            val delta = change.positionChange()
-            totalDx += delta.x
-            totalDy += delta.y
-            velocityTracker.addPosition(change.uptimeMillis, change.position)
-
-            if (axis == DragAxis.UNDECIDED) {
-                if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
-                    axis = DragAxis.HORIZONTAL
-                } else if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx) * 1.15f) {
-                    axis = DragAxis.VERTICAL
-                    captured = true
-                    onDragStart()
+                    onDragDelta(delta.y)
                 }
             }
-
-            if (axis == DragAxis.HORIZONTAL) break
-
-            if (captured) {
-                change.consume()
-                onDragDelta(delta.y)
+        } finally {
+            if (captured && !ended) {
+                onDragEnd()
             }
         }
     }
@@ -215,11 +211,11 @@ fun openAndroidSystemSettings(context: Context) {
 /**
  * Unified Single-Animatable GPU Control Center (v3.2.6 Beta 3):
  * - Single Animatable(0f): 0f = closed, 1f = Stage 1 (compact), 2f = Stage 2 (expanded)
- * - Native Pixel gesture physics with VelocityTracker:
- *     * Stage 2 gentle swipe up -> Stage 1
- *     * Stage 2 fast fling up (vy < -1800) or long pull past Stage 1 -> closes directly to 0f
+ * - Simple, predictable vertical gestures (no VelocityTracker / fling):
+ *     * Stage 2 any swipe up -> collapses smoothly to Stage 1
  *     * Stage 1 any swipe up -> closes completely to 0f
- *     * Stage 1 swipe down -> expands to Stage 2
+ *     * Stage 1 any swipe down -> expands smoothly to Stage 2
+ * - Always completes animation to 0f, 1f, or 2f on release (never stops mid-screen)
  * - Zero bottom drag handle pill (clean Android 16 Pixel footer with Settings + Power only)
  * - Instant snapTo() during drag + fast tween(150ms, FastOutSlowInEasing) on release
  * - All motion evaluated strictly inside graphicsLayer / drawWithContent (zero Measure/Layout passes)
@@ -257,6 +253,7 @@ fun ControlCenterOverlayHost(
     val panelProgress = remember { Animatable(initialProgress) }
 
     var dragStartStage by remember { mutableIntStateOf(if (initialStage >= 2) 2 else 1) }
+    var dragTotalY by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
 
     var containerHeightPx by remember { mutableFloatStateOf(1600f) }
@@ -292,6 +289,7 @@ fun ControlCenterOverlayHost(
         if (isPanelVisible) {
             isClosing = false
             isDragging = false
+            dragTotalY = 0f
             editMode = false
             editingTile = null
             showPowerCard = false
@@ -334,101 +332,91 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    fun closeDirectly(initialVelocityPxPerSec: Float = 0f) {
+    fun closeDirectly() {
         if (isClosing) return
         isClosing = true
         isDragging = false
+        dragTotalY = 0f
         editMode = false
         editingTile = null
         scope.launch {
-            if (animationSpeed == AnimationSpeed.DISABLED) {
-                panelProgress.snapTo(STAGE_CLOSED)
-            } else {
-                val normalizedVel = (initialVelocityPxPerSec / closeDistancePx.coerceAtLeast(1f))
-                    .coerceAtMost(-1.5f)
-                panelProgress.animateTo(
-                    targetValue = STAGE_CLOSED,
-                    initialVelocity = normalizedVel,
-                    animationSpec = settleSpec
-                )
+            try {
+                if (animationSpeed == AnimationSpeed.DISABLED) {
+                    panelProgress.snapTo(STAGE_CLOSED)
+                } else {
+                    panelProgress.animateTo(
+                        targetValue = STAGE_CLOSED,
+                        animationSpec = settleSpec
+                    )
+                }
+            } finally {
+                onClose()
             }
-            onClose()
         }
     }
 
     fun beginPanelDrag() {
         if (isClosing || isDragging) return
         isDragging = true
+        dragTotalY = 0f
         dragStartStage = if (panelProgress.value >= 1.45f) 2 else 1
     }
 
     fun applyPanelDrag(deltaY: Float) {
         if (isClosing || editMode || editingTile != null || showPowerCard) return
         if (!isDragging) beginPanelDrag()
+        dragTotalY += deltaY
         val cur = panelProgress.value
         val next = when {
-            cur >= STAGE_ONE && deltaY >= 0f -> {
-                (cur + deltaY / expandDistancePx).coerceIn(STAGE_CLOSED, STAGE_TWO)
+            dragStartStage >= 2 -> {
+                (cur + deltaY / expandDistancePx).coerceIn(STAGE_ONE, STAGE_TWO)
             }
-            cur > STAGE_ONE && deltaY < 0f -> {
-                val moved = cur + deltaY / expandDistancePx
-                if (moved >= STAGE_ONE) {
-                    moved
-                } else {
-                    val overflowPx = (STAGE_ONE - moved) * expandDistancePx
-                    (STAGE_ONE - overflowPx / closeDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
-                }
-            }
-            cur <= STAGE_ONE && deltaY < 0f -> {
+            deltaY < 0f && cur <= STAGE_ONE -> {
                 (cur + deltaY / closeDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
             }
-            else -> {
+            deltaY > 0f && cur < STAGE_ONE -> {
                 val moved = cur + deltaY / closeDistancePx
-                if (moved <= STAGE_ONE) {
-                    moved
-                } else {
-                    val overflowPx = (moved - STAGE_ONE) * closeDistancePx
-                    (STAGE_ONE + overflowPx / expandDistancePx).coerceIn(STAGE_ONE, STAGE_TWO)
-                }
+                if (moved <= STAGE_ONE) moved
+                else (STAGE_ONE + ((moved - STAGE_ONE) * closeDistancePx) / expandDistancePx)
+                    .coerceIn(STAGE_ONE, STAGE_TWO)
+            }
+            else -> {
+                (cur + deltaY / expandDistancePx).coerceIn(STAGE_ONE, STAGE_TWO)
             }
         }
         scope.launch {
-            panelProgress.snapTo(next)
+            if (!isClosing) {
+                panelProgress.snapTo(next)
+            }
         }
     }
 
-    fun settleDrag(velocityY: Float = 0f) {
+    fun settleDrag() {
         if (isClosing) return
         val cur = panelProgress.value
+        val totalDy = dragTotalY
         val startedExpanded = dragStartStage >= 2
         isDragging = false
+        dragTotalY = 0f
 
-        when {
-            // Fast aggressive fling up from Stage 2 (or long drag past Stage 1) -> skip Stage 1 & close!
-            velocityY < FLING_CLOSE_FROM_STAGE2_VY || cur < 0.72f -> {
-                closeDirectly(velocityY)
+        if (startedExpanded) {
+            // Stage 2: any swipe up collapses directly to Stage 1; otherwise stays at Stage 2
+            if (totalDy < -12f || cur < 1.90f) {
+                editMode = false
+                editingTile = null
+                scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
+            } else {
+                scope.launch { panelProgress.animateTo(STAGE_TWO, settleSpec) }
             }
-            startedExpanded -> {
-                if (velocityY < FLING_COLLAPSE_FROM_STAGE2_VY || cur < 1.60f) {
-                    editMode = false
-                    editingTile = null
-                    scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
-                } else {
+        } else {
+            // Stage 1: any swipe up closes completely; swipe down expands to Stage 2
+            when {
+                totalDy < -12f || cur < 0.94f -> closeDirectly()
+                totalDy > 12f || cur > 1.08f -> {
                     scope.launch { panelProgress.animateTo(STAGE_TWO, settleSpec) }
                 }
-            }
-            else -> {
-                // Started in Stage 1: any upward pull closes; downward pull expands to Stage 2
-                when {
-                    cur < 0.90f || velocityY < FLING_CLOSE_FROM_STAGE1_VY -> {
-                        closeDirectly(velocityY)
-                    }
-                    cur > 1.28f || velocityY > FLING_EXPAND_VY -> {
-                        scope.launch { panelProgress.animateTo(STAGE_TWO, settleSpec) }
-                    }
-                    else -> {
-                        scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
-                    }
+                else -> {
+                    scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
                 }
             }
         }
@@ -437,7 +425,7 @@ fun ControlCenterOverlayHost(
     // Handle continuous initial pull from the top status-bar trigger strip
     LaunchedEffect(externalDragPx) {
         if (externalDragPx < 0f) {
-            settleDrag(0f)
+            settleDrag()
         } else if (externalDragPx > 140f) {
             val mapped = STAGE_ONE + ((externalDragPx - 140f) / 360f).coerceIn(0f, 1f)
             if (mapped > panelProgress.value) {
@@ -492,7 +480,7 @@ fun ControlCenterOverlayHost(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (isDragging || panelProgress.value < STAGE_ONE || panelProgress.value in 1.01f..1.99f) {
-                    settleDrag(available.y)
+                    settleDrag()
                     return available
                 }
                 return Velocity.Zero
@@ -500,7 +488,7 @@ fun ControlCenterOverlayHost(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (isDragging || panelProgress.value < STAGE_ONE || panelProgress.value in 1.01f..1.99f) {
-                    settleDrag(available.y)
+                    settleDrag()
                 }
                 return Velocity.Zero
             }
