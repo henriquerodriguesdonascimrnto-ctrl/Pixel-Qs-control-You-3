@@ -609,6 +609,7 @@ class ControlCenterService : Service() {
                             isPanelVisible = visible,
                             tileHeightDp = snap.tileHeightDp,
                             brightnessHeightDp = snap.brightnessHeightDp,
+                            panelOpacity = snap.panelOpacity,
                             onRequestBluetoothPermission = {
                                 hidePanel(immediate = true)
                                 val appDetails = Intent(
@@ -625,11 +626,7 @@ class ControlCenterService : Service() {
                             },
                             onOpenSettings = {
                                 hidePanel(immediate = true)
-                                val intent = Intent(this@ControlCenterService, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                    putExtra(MainActivity.EXTRA_OPEN_SETTINGS, true)
-                                }
-                                startActivity(intent)
+                                com.example.ui.components.openAndroidSystemSettings(this@ControlCenterService)
                             },
                             onNotificationClick = { item ->
                                 hidePanel(immediate = true)

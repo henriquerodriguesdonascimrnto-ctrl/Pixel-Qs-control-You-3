@@ -180,6 +180,7 @@ data class AppPrefsSnapshot(
     val triggerHeightDp: Int = 40,
     val tileHeightDp: Int = 64,
     val brightnessHeightDp: Int = 48,
+    val panelOpacity: Float = 0.75f,
     val showTriggerGuide: Boolean = false,
     val serviceEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

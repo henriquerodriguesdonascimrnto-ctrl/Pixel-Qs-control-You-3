@@ -52,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.AppLanguage
+import com.example.data.BackupManager
 import com.example.data.LocaleHelper
 import com.example.data.ThemeMode
 import com.example.service.PixelNotificationListener
@@ -59,6 +60,7 @@ import com.example.system.PermissionHelper
 import com.example.ui.AppViewModel
 import com.example.ui.components.ControlCenterOverlayHost
 import com.example.ui.components.ExpressiveSplashScreen
+import com.example.ui.components.openAndroidSystemSettings
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LanguageOnboardingScreen
 import com.example.ui.screens.SettingsScreen
@@ -183,6 +185,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val exportBackupLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.exportBackup(uri)
+                }
+            }
+
+            val importBackupLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.importBackup(uri)
+                }
+            }
+
             CompositionLocalProvider(LocalContext provides localizedContext) {
                 key(prefs.appLanguage) {
                     PixelQsTheme(
@@ -284,8 +302,17 @@ class MainActivity : ComponentActivity() {
                                                 onChangeBrightnessHeight = {
                                                     viewModel.setBrightnessHeightDp(it)
                                                 },
+                                                onChangePanelOpacity = {
+                                                    viewModel.setPanelOpacity(it)
+                                                },
                                                 onResetDimensions = {
                                                     viewModel.resetDimensions()
+                                                },
+                                                onExportBackup = {
+                                                    exportBackupLauncher.launch(BackupManager.SUGGESTED_FILENAME)
+                                                },
+                                                onImportBackup = {
+                                                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                                 },
                                                 onRefreshWallpaperNow = {
                                                     viewModel.extractWallpaperColors(showToast = true)
@@ -322,6 +349,7 @@ class MainActivity : ComponentActivity() {
                                     isPanelVisible = showInAppPanel,
                                     tileHeightDp = prefs.tileHeightDp,
                                     brightnessHeightDp = prefs.brightnessHeightDp,
+                                    panelOpacity = prefs.panelOpacity,
                                     onRequestBluetoothPermission = requestBluetoothPermission,
                                     onUpdateTileLayout = { updated ->
                                         viewModel.updateTileLayout(updated)
@@ -331,7 +359,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenSettings = {
                                         showInAppPanel = false
-                                        currentScreen = AppScreen.SETTINGS
+                                        openAndroidSystemSettings(this@MainActivity)
                                     },
                                     onNotificationClick = { item ->
                                         showInAppPanel = false
@@ -352,7 +380,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.1 Beta 2"
+                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.2 Beta 3"
                             AnimatedVisibility(
                                 visible = showSplash,
                                 enter = fadeIn(snap()),

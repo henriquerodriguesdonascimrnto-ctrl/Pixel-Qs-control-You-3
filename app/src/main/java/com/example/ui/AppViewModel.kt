@@ -9,6 +9,7 @@ import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.AppPreferences
 import com.example.data.AppPrefsSnapshot
+import com.example.data.BackupManager
 import com.example.data.BatteryMonitor
 import com.example.data.BatteryState
 import com.example.data.ExtractionResult
@@ -134,8 +135,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.setBrightnessHeightDp(heightDp)
     }
 
+    fun setPanelOpacity(opacity: Float) {
+        prefs.setPanelOpacity(opacity)
+    }
+
     fun resetDimensions() {
         prefs.resetDimensions()
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            val ok = BackupManager.exportToUri(appContext, uri, prefs.state.value)
+            _statusBannerRes.value = if (ok) {
+                R.string.msg_backup_export_ok
+            } else {
+                R.string.msg_backup_export_err
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            when (val outcome = BackupManager.importFromUri(appContext, uri, prefs.state.value)) {
+                is BackupManager.ImportOutcome.Success -> {
+                    prefs.applyBackup(outcome.snapshot)
+                    _statusBannerRes.value = R.string.msg_backup_import_ok
+                }
+                BackupManager.ImportOutcome.InvalidFormat -> {
+                    _statusBannerRes.value = R.string.msg_backup_import_invalid
+                }
+                BackupManager.ImportOutcome.ReadError -> {
+                    _statusBannerRes.value = R.string.msg_backup_import_err
+                }
+            }
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {

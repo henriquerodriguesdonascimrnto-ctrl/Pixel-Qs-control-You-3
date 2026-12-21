@@ -1,8 +1,8 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,7 +12,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -33,19 +32,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AirplanemodeActive
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatterySaver
-import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Calculate
@@ -71,15 +65,15 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,24 +82,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AppPreferences
 import com.example.data.NotificationItem
 import com.example.data.RingerState
 import com.example.data.SystemStatus
@@ -135,9 +135,9 @@ private data class ResolvedTileSpec(
 private enum class DragAxis { UNDECIDED, VERTICAL, HORIZONTAL }
 
 /**
- * Reusable vertical-slop interceptor running on PointerEventPass.Initial so users can drag
- * straight down (expand Stage 1 -> 2) or up (collapse/close) from anywhere — including right over
- * tiles, pills, header, and gaps — WITHOUT breaking quick taps, long clicks, or horizontal swipes.
+ * Intercepts vertical drags on PointerEventPass.Initial so users can continuously expand
+ * (Stage 1 -> Stage 2) or collapse/close from anywhere — including over tiles, header, and gaps —
+ * while leaving taps, long clicks, horizontal pager swipes, and notification swipes intact.
  */
 private fun Modifier.panelVerticalDragInterceptor(
     enabled: Boolean,
@@ -183,10 +183,7 @@ private fun Modifier.panelVerticalDragInterceptor(
                 }
             }
 
-            if (axis == DragAxis.HORIZONTAL) {
-                // Yield completely to horizontal gestures (SwipeToDismissBox, HorizontalPager, Slider)
-                break
-            }
+            if (axis == DragAxis.HORIZONTAL) break
 
             if (captured) {
                 change.consume()
@@ -197,12 +194,61 @@ private fun Modifier.panelVerticalDragInterceptor(
 }
 
 /**
- * High-performance 60 fps Android 16 QPR1 2-Stage Control Center (v3.0 beta 2):
- * - Natural whole-panel vertical gestures: expand Stage 1 -> 2 and collapse from anywhere
- * - Seamless NestedScroll handoff when notifications list is at top (index 0, offset 0)
- * - Fast fling closes smoothly off the top of the screen
- * - Preserves quick taps, long clicks, and horizontal swipe-to-dismiss 100%
- * - 100% solid opaque surfaces throughout
+ * Smoothly reveals/collapses a child vertically during drag using a layout-phase multiplier
+ * so expanding Stage 1 <-> Stage 2 runs at 60 FPS without recreating or recomposing subtrees.
+ */
+private fun Modifier.expandableVerticalReveal(
+    fractionProvider: () -> Float
+): Modifier = this
+    .clipToBounds()
+    .layout { measurable, constraints ->
+        val f = fractionProvider().coerceIn(0f, 1f)
+        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+        val targetH = (placeable.height * f).roundToInt()
+        layout(placeable.width, targetH) {
+            if (targetH > 0) {
+                placeable.placeRelative(0, 0)
+            }
+        }
+    }
+
+/**
+ * Smoothly interpolates the visible height of the unified 4x4 tile grid between compact (Stage 1)
+ * and full (Stage 2) inside the single container — never swapping screens or duplicating tiles.
+ */
+private fun Modifier.interpolatedGridHeight(
+    compactHeightPx: Int,
+    fractionProvider: () -> Float
+): Modifier = this
+    .clipToBounds()
+    .layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+        val fullH = placeable.height
+        val minH = compactHeightPx.coerceIn(0, fullH)
+        val f = fractionProvider().coerceIn(0f, 1f)
+        val currentH = (minH + (fullH - minH) * f).roundToInt()
+        layout(placeable.width, currentH) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+
+/**
+ * Opens native Android System Settings directly (used by the bottom-right Settings gear button).
+ */
+fun openAndroidSystemSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    PermissionHelper.safeStart(context, intent)
+}
+
+/**
+ * Unified Single-Container Expandable Android 16 Pixel Control Center (v3.2 Beta 3):
+ * - Stage 1 (expandProgress = 0f) and Stage 2 (expandProgress = 1f) share ONE continuous tree
+ * - Balanced translucent dynamic theme background (~75% opacity default, zero heavy RenderEffect blur)
+ * - Inline small edit pencil aligned right on the pager-dots row (no circle background)
+ * - Bottom-right circular Settings (opens native Android Settings) and dynamic-accent Power buttons
+ * - Optimized for constant 60 FPS with zero disk/system reads during drag frames
  */
 @Composable
 fun ControlCenterOverlayHost(
@@ -213,8 +259,9 @@ fun ControlCenterOverlayHost(
     initialStage: Int = 1,
     externalDragPx: Float = 0f,
     isPanelVisible: Boolean = true,
-    tileHeightDp: Int = 64,
-    brightnessHeightDp: Int = 48,
+    tileHeightDp: Int = AppPreferences.DEFAULT_TILE_HEIGHT_DP,
+    brightnessHeightDp: Int = AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP,
+    panelOpacity: Float = AppPreferences.DEFAULT_PANEL_OPACITY,
     onRequestBluetoothPermission: (() -> Unit)? = null,
     onUpdateTileLayout: (List<TilePlacement>) -> Unit,
     onResetTileLayout: () -> Unit,
@@ -227,10 +274,13 @@ fun ControlCenterOverlayHost(
 ) {
     val tokens = PixelQsThemeTokens.current
     val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    var stage by remember { mutableIntStateOf(initialStage.coerceIn(1, 2)) }
-    val dragOffsetY = remember { Animatable(0f) }
+    val initialProgress = if (initialStage >= 2) 1f else 0f
+    val expandProgress = remember { Animatable(initialProgress) }
+    val dismissOffsetY = remember { Animatable(0f) }
+
     var containerHeightPx by remember { mutableFloatStateOf(1600f) }
     var isClosing by remember { mutableStateOf(false) }
 
@@ -240,22 +290,33 @@ fun ControlCenterOverlayHost(
     var showPowerCard by remember { mutableStateOf(false) }
 
     val notificationsListState = rememberLazyListState()
-    val stage2ScrollState = rememberScrollState()
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
 
+    // Cached permission flags — refreshed only on panel open / 15s tick, NEVER during drag
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    // Pause background ticker completely when pre-loaded overlay is hidden (View.GONE)
+    var hasListenerAccess by remember { mutableStateOf(false) }
+    var canWriteSettings by remember { mutableStateOf(false) }
+
+    val expandDistancePx = remember(containerHeightPx) {
+        (containerHeightPx * 0.34f).coerceIn(220f, 440f)
+    }
+
     LaunchedEffect(isPanelVisible) {
         if (isPanelVisible) {
-            stage = initialStage.coerceIn(1, 2)
             isClosing = false
             editMode = false
             editingTile = null
             showPowerCard = false
-            dragOffsetY.snapTo(0f)
+            dismissOffsetY.snapTo(0f)
+            expandProgress.snapTo(if (initialStage >= 2) 1f else 0f)
             nowMillis = System.currentTimeMillis()
+            hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
+            canWriteSettings = Settings.System.canWrite(context)
             while (true) {
                 delay(15_000L)
                 nowMillis = System.currentTimeMillis()
+                hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
+                canWriteSettings = Settings.System.canWrite(context)
                 controller.refreshStatus()
             }
         }
@@ -270,7 +331,7 @@ fun ControlCenterOverlayHost(
 
     val panelSpring = remember {
         spring<Float>(
-            dampingRatio = 0.82f,
+            dampingRatio = 0.86f,
             stiffness = Spring.StiffnessMediumLow
         )
     }
@@ -278,12 +339,14 @@ fun ControlCenterOverlayHost(
     fun closeSmoothly(initialVelocity: Float = 0f) {
         if (isClosing) return
         isClosing = true
+        editMode = false
+        editingTile = null
         scope.launch {
             val target = -containerHeightPx.coerceAtLeast(900f)
-            dragOffsetY.animateTo(
+            dismissOffsetY.animateTo(
                 targetValue = target,
-                initialVelocity = initialVelocity.coerceAtMost(-800f),
-                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                initialVelocity = initialVelocity.coerceAtMost(-900f),
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
             )
             onClose()
         }
@@ -292,84 +355,117 @@ fun ControlCenterOverlayHost(
     fun applyPanelDrag(deltaY: Float) {
         if (isClosing || editMode || editingTile != null || showPowerCard) return
         scope.launch {
-            val current = dragOffsetY.value
-            val next = if (stage == 2 && deltaY > 0f) {
-                // Absorb downward drag softly when already on Stage 2 (never leak to SystemUI)
-                (current + deltaY * 0.22f).coerceAtMost(72f)
-            } else if (stage == 1 && deltaY > 0f) {
-                (current + deltaY * 0.90f).coerceAtMost(containerHeightPx * 0.48f)
+            val curDismiss = dismissOffsetY.value
+            val curExpand = expandProgress.value
+            if (curDismiss < 0f) {
+                val nextDismiss = curDismiss + deltaY
+                if (nextDismiss <= 0f) {
+                    dismissOffsetY.snapTo(nextDismiss.coerceAtLeast(-containerHeightPx))
+                } else {
+                    dismissOffsetY.snapTo(0f)
+                    expandProgress.snapTo((curExpand + nextDismiss / expandDistancePx).coerceIn(0f, 1f))
+                }
+            } else if (deltaY > 0f) {
+                expandProgress.snapTo((curExpand + deltaY / expandDistancePx).coerceIn(0f, 1f))
             } else {
-                // 1:1 upward drag feels natural when collapsing or dismissing
-                (current + deltaY).coerceIn(-containerHeightPx, containerHeightPx * 0.48f)
+                val nextExpand = curExpand + deltaY / expandDistancePx
+                if (nextExpand >= 0f) {
+                    expandProgress.snapTo(nextExpand)
+                } else {
+                    expandProgress.snapTo(0f)
+                    val overflowPx = nextExpand * expandDistancePx
+                    dismissOffsetY.snapTo(overflowPx.coerceAtLeast(-containerHeightPx))
+                }
             }
-            dragOffsetY.snapTo(next)
         }
     }
 
     fun settleDrag(velocityY: Float = 0f) {
         if (isClosing) return
-        val current = dragOffsetY.value
-        val expandThreshold = (containerHeightPx * 0.14f).coerceIn(110f, 220f)
-        val stage1CloseThreshold = (containerHeightPx * 0.25f).coerceIn(160f, 420f)
-        val stage2CollapseThreshold = (containerHeightPx * 0.14f).coerceIn(110f, 240f)
-        val flingThreshold = 1100f
-        val fastFlingCloseThreshold = 2300f
+        val curDismiss = dismissOffsetY.value
+        val curExpand = expandProgress.value
+        val closeThresholdPx = (containerHeightPx * 0.22f).coerceIn(140f, 360f)
+        val flingExpandThreshold = 900f
+        val flingCloseThreshold = -1100f
+        val fastFlingClose = -2350f
 
         when {
-            // Stage 1 -> Stage 2 on downward pull or fling
-            stage == 1 && (current > expandThreshold || (current > 24f && velocityY > flingThreshold)) -> {
-                stage = 2
+            curDismiss < -closeThresholdPx ||
+                (curDismiss < -24f && velocityY < flingCloseThreshold) ||
+                (curExpand < 0.25f && velocityY < fastFlingClose) -> {
+                closeSmoothly(velocityY)
+            }
+            velocityY > flingExpandThreshold -> {
                 scope.launch {
-                    dragOffsetY.animateTo(0f, panelSpring)
+                    dismissOffsetY.animateTo(0f, panelSpring)
+                }
+                scope.launch {
+                    expandProgress.animateTo(1f, panelSpring)
                 }
             }
-            // Stage 1 -> close smoothly on upward drag >= ~25% height or fast upward fling
-            stage == 1 && (current < -stage1CloseThreshold || (current < -28f && velocityY < -flingThreshold)) -> {
-                closeSmoothly(velocityY)
-            }
-            // Stage 2 -> close completely on very fast upward fling
-            stage == 2 && current < -40f && velocityY < -fastFlingCloseThreshold -> {
-                closeSmoothly(velocityY)
-            }
-            // Stage 2 -> Stage 1 on upward drag or fling
-            stage == 2 && (current < -stage2CollapseThreshold || (current < -24f && velocityY < -flingThreshold)) -> {
+            velocityY < flingCloseThreshold -> {
                 editMode = false
                 editingTile = null
-                stage = 1
                 scope.launch {
-                    dragOffsetY.animateTo(0f, panelSpring)
+                    dismissOffsetY.animateTo(0f, panelSpring)
+                }
+                scope.launch {
+                    expandProgress.animateTo(0f, panelSpring)
+                }
+            }
+            curExpand >= 0.42f -> {
+                scope.launch {
+                    dismissOffsetY.animateTo(0f, panelSpring)
+                }
+                scope.launch {
+                    expandProgress.animateTo(1f, panelSpring)
                 }
             }
             else -> {
+                editMode = false
+                editingTile = null
                 scope.launch {
-                    dragOffsetY.animateTo(0f, panelSpring)
+                    dismissOffsetY.animateTo(0f, panelSpring)
+                }
+                scope.launch {
+                    expandProgress.animateTo(0f, panelSpring)
                 }
             }
         }
     }
 
-    val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !isClosing
+    // Handle continuous initial pull from the top status-bar trigger strip
+    LaunchedEffect(externalDragPx) {
+        if (externalDragPx < 0f) {
+            settleDrag(0f)
+        } else if (externalDragPx > 140f) {
+            val mapped = ((externalDragPx - 140f) / 360f).coerceIn(0f, 1f)
+            if (mapped > expandProgress.value) {
+                expandProgress.snapTo(mapped)
+            }
+        }
+    }
 
-    // Stage 1 LazyColumn handoff: expand when pulling down at top (index 0, offset 0);
-    // collapse when pulling up past bottom; preserve scrolling in the middle.
-    val notificationsNestedScroll = remember(stage, notificationsListState, gesturesEnabled) {
+    val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !isClosing
+    val showNotificationsInteractive by remember {
+        derivedStateOf { expandProgress.value < 0.55f }
+    }
+
+    val notificationsNestedScroll = remember(notificationsListState, gesturesEnabled) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (!gesturesEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
                 val dy = available.y
                 if (dy == 0f) return Offset.Zero
 
-                // Unwind active panel drag before resuming list scroll
-                if (dy < 0f && dragOffsetY.value > 0f) {
+                if (expandProgress.value > 0f && dy < 0f) {
                     applyPanelDrag(dy)
                     return Offset(0f, dy)
                 }
-                if (dy > 0f && dragOffsetY.value < 0f) {
+                if (dismissOffsetY.value < 0f && dy > 0f) {
                     applyPanelDrag(dy)
                     return Offset(0f, dy)
                 }
-
-                // When list is strictly at top and dragging down, immediately pull into Stage 2
                 val atTop = notificationsListState.firstVisibleItemIndex == 0 &&
                     notificationsListState.firstVisibleItemScrollOffset == 0
                 if (atTop && dy > 0f) {
@@ -392,7 +488,7 @@ fun ControlCenterOverlayHost(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffsetY.value != 0f) {
+                if (expandProgress.value in 0.01f..0.99f || dismissOffsetY.value < 0f) {
                     settleDrag(available.y)
                     return available
                 }
@@ -400,7 +496,7 @@ fun ControlCenterOverlayHost(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragOffsetY.value != 0f) {
+                if (expandProgress.value in 0.01f..0.99f || dismissOffsetY.value < 0f) {
                     settleDrag(available.y)
                 }
                 return Velocity.Zero
@@ -408,102 +504,84 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    // Stage 2 scroll handoff: let user scroll if taller than screen, collapse naturally at bottom
-    // (or anywhere when grid already fits on screen), and softly absorb downward drags.
-    val stage2NestedScroll = remember(stage, stage2ScrollState, gesturesEnabled) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!gesturesEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
-                val dy = available.y
-                if (dy == 0f) return Offset.Zero
-
-                if (dy > 0f && dragOffsetY.value < 0f) {
-                    applyPanelDrag(dy)
-                    return Offset(0f, dy)
-                }
-                if (dy < 0f && dragOffsetY.value > 0f) {
-                    applyPanelDrag(dy)
-                    return Offset(0f, dy)
-                }
-                // Pulling down while at top absorbs softly without leaking to SystemUI
-                if (dy > 0f && stage2ScrollState.value == 0) {
-                    applyPanelDrag(dy)
-                    return Offset(0f, dy)
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (!gesturesEnabled || source != NestedScrollSource.UserInput || available.y == 0f) {
-                    return Offset.Zero
-                }
-                // When scroll cannot move further upward/downward, drive the panel collapse
-                applyPanelDrag(available.y)
-                return Offset(0f, available.y)
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffsetY.value != 0f) {
-                    settleDrag(available.y)
-                    return available
-                }
-                return Velocity.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (dragOffsetY.value != 0f) {
-                    settleDrag(available.y)
-                } else if (gesturesEnabled && !stage2ScrollState.canScrollForward && available.y < -1100f) {
-                    settleDrag(available.y)
-                }
-                return Velocity.Zero
-            }
-        }
-    }
-
-    LaunchedEffect(externalDragPx) {
-        if (externalDragPx < 0f) {
-            dragOffsetY.animateTo(0f, panelSpring)
-        } else if (externalDragPx > 380f && stage == 1) {
-            stage = 2
-            dragOffsetY.animateTo(0f, panelSpring)
-        }
-    }
-
+    // Pre-computed locale formatters & date/clock strings
     val activeLocale = Locale.getDefault()
     val clockFormatter = remember(activeLocale) { SimpleDateFormat("HH:mm", activeLocale) }
     val datePattern = remember(activeLocale) {
-        when {
-            activeLocale.language.startsWith("pt") -> "EEE, d 'de' MMM"
-            activeLocale.language.startsWith("es") -> "EEE, d 'de' MMM"
-            else -> "EEE, MMM d"
+        if (activeLocale.language.startsWith("pt") || activeLocale.language.startsWith("es")) {
+            "EEE, d 'de' MMM"
+        } else {
+            "EEE, MMM d"
         }
     }
     val dateFormatter = remember(datePattern, activeLocale) { SimpleDateFormat(datePattern, activeLocale) }
-
     val clockText by remember(nowMillis, clockFormatter) {
         derivedStateOf { clockFormatter.format(Date(nowMillis)) }
     }
     val dateText by remember(nowMillis, dateFormatter) {
-        derivedStateOf {
-            dateFormatter.format(Date(nowMillis)).replaceFirstChar { it.uppercase() }
-        }
+        derivedStateOf { dateFormatter.format(Date(nowMillis)).replaceFirstChar { it.uppercase() } }
     }
 
-    val hasListenerAccess by remember(nowMillis) {
-        derivedStateOf { PermissionHelper.isNotificationListenerEnabled(context) }
+    // Pre-computed 4x4 grid rows (never recalculated during drag)
+    val page0Rows by remember(tileLayout) {
+        derivedStateOf {
+            packTilesIntoRows(
+                tileLayout.filter { it.page == 0 && it.visible }.sortedBy { it.order }
+            ).take(TileLayoutDefaults.MAX_ROWS_PER_PAGE)
+        }
     }
-    val canWriteSettings by remember(nowMillis) {
-        derivedStateOf { Settings.System.canWrite(context) }
+    val page1Rows by remember(tileLayout) {
+        derivedStateOf {
+            packTilesIntoRows(
+                tileLayout.filter { it.page == 1 && it.visible }.sortedBy { it.order }
+            ).take(TileLayoutDefaults.MAX_ROWS_PER_PAGE)
+        }
+    }
+    val hiddenTiles by remember(tileLayout) {
+        derivedStateOf { tileLayout.filter { !it.visible } }
+    }
+
+    val safeOpacity = panelOpacity.coerceIn(
+        AppPreferences.MIN_PANEL_OPACITY,
+        AppPreferences.MAX_PANEL_OPACITY
+    )
+    // Balanced ~75% translucent dynamic background (zero heavy RenderEffect blur)
+    val panelSurfaceColor = tokens.panelBackground.copy(alpha = safeOpacity)
+
+    val safeTileHeight = tileHeightDp.coerceIn(
+        AppPreferences.MIN_TILE_HEIGHT_DP,
+        AppPreferences.MAX_TILE_HEIGHT_DP
+    )
+    val rowGapDp = 10.dp
+    // Stage 1 shows the first compact 2 rows of quick tiles (or 1 if page has only 1 row)
+    val compactRowCount = minOf(2, maxOf(1, page0Rows.size))
+    val compactGridHeightPx = remember(safeTileHeight, compactRowCount, density) {
+        with(density) {
+            (safeTileHeight.dp * compactRowCount + rowGapDp * (compactRowCount - 1)).roundToPx()
+        }
     }
 
     val msgPageFull = stringResource(R.string.msg_page_full)
     val msgLayoutRestored = stringResource(R.string.msg_layout_restored)
     val msgMissingAccessShot = stringResource(R.string.msg_enable_access_shot)
+
+    val handleScreenshotClick: () -> Unit = remember(onClose, controller, context, msgMissingAccessShot) {
+        {
+            onClose()
+            controller.triggerScreenshotDelayed(
+                onMissingAccessibility = {
+                    runCatching {
+                        android.widget.Toast.makeText(
+                            context,
+                            msgMissingAccessShot,
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                delayMs = 400L
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -511,132 +589,364 @@ fun ControlCenterOverlayHost(
             .onSizeChanged { size ->
                 if (size.height > 0) containerHeightPx = size.height.toFloat()
             }
-            .background(tokens.panelBackground)
+            .graphicsLayer {
+                translationY = dismissOffsetY.value
+                val dismissRatio = if (dismissOffsetY.value < 0f) {
+                    (abs(dismissOffsetY.value) / containerHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                } else 0f
+                alpha = (1f - dismissRatio * 0.45f).coerceIn(0.55f, 1f)
+            }
+            .background(panelSurfaceColor)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.navigationBars))
-                .graphicsLayer {
-                    val offset = dragOffsetY.value
-                    translationY = when {
-                        offset < 0f -> offset
-                        stage == 1 -> offset * 0.42f
-                        else -> offset * 0.25f
-                    }
-                    alpha = if (offset < 0f) {
-                        (1f - (abs(offset) / (containerHeightPx * 1.15f))).coerceIn(0.65f, 1f)
-                    } else 1f
-                }
                 .padding(horizontal = 16.dp)
-                .padding(top = 14.dp, bottom = 6.dp)
+                .padding(top = 12.dp, bottom = 6.dp)
         ) {
-            AnimatedContent(
-                targetState = stage,
-                transitionSpec = {
-                    fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(160, easing = FastOutSlowInEasing))
-                },
-                label = "qs_stage_transition",
-                modifier = Modifier.weight(1f)
-            ) { currentStage ->
-                if (currentStage == 1) {
-                    StageOneContent(
-                        clockText = clockText,
-                        dateText = dateText,
-                        systemStatus = systemStatus,
-                        notifications = notifications,
-                        hasListenerAccess = hasListenerAccess,
-                        listState = notificationsListState,
-                        nestedScrollConnection = notificationsNestedScroll,
-                        gesturesEnabled = gesturesEnabled,
-                        tileHeightDp = tileHeightDp,
-                        onRequestBluetoothPermission = onRequestBluetoothPermission,
-                        onVerticalDragDelta = ::applyPanelDrag,
-                        onVerticalDragEnd = ::settleDrag,
-                        controller = controller,
-                        onFeedback = { showFeedbackMessage = it },
-                        onNotificationClick = onNotificationClick,
-                        onDismissNotification = onDismissNotification,
-                        onClearAllNotifications = onClearAllNotifications,
-                        onRequestNotificationAccess = onRequestNotificationAccess
+            // 1. Unified Header + Brightness + 4x4 Grid (vertical drag works anywhere here)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .panelVerticalDragInterceptor(
+                        enabled = gesturesEnabled,
+                        keys = "unified_top_area",
+                        onDragDelta = ::applyPanelDrag,
+                        onDragEnd = ::settleDrag
                     )
-                } else {
-                    StageTwoContent(
-                        clockText = clockText,
-                        dateText = dateText,
-                        systemStatus = systemStatus,
-                        tileLayout = tileLayout,
-                        canWriteSettings = canWriteSettings,
-                        editMode = editMode,
-                        scrollState = stage2ScrollState,
-                        nestedScrollConnection = stage2NestedScroll,
-                        gesturesEnabled = gesturesEnabled,
-                        tileHeightDp = tileHeightDp,
-                        brightnessHeightDp = brightnessHeightDp,
-                        onRequestBluetoothPermission = onRequestBluetoothPermission,
-                        onVerticalDragDelta = ::applyPanelDrag,
-                        onVerticalDragEnd = ::settleDrag,
-                        controller = controller,
-                        context = context,
-                        onToggleEditMode = {
-                            editMode = !editMode
-                            if (!editMode) editingTile = null
-                        },
-                        onSelectTileForEdit = { editingTile = it },
-                        onAddHiddenTile = { tileId, targetPage ->
-                            runCatching {
-                                val currentItems = tileLayout
-                                    .filter { it.page == targetPage && it.visible }
-                                val maxOrder = currentItems.maxOfOrNull { it.order } ?: -1
-                                val candidate = currentItems + tileLayout.first { it.id == tileId }
-                                    .copy(visible = true, page = targetPage, order = maxOrder + 1)
-                                if (packTilesIntoRows(candidate).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
-                                    showFeedbackMessage = msgPageFull
-                                } else {
-                                    val updated = tileLayout.map { item ->
+            ) {
+                // Header Row 1: Clock (scales smoothly via graphicsLayer) + Carrier name
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = clockText,
+                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
+                        color = tokens.textPrimary,
+                        modifier = Modifier.graphicsLayer {
+                            val s = 0.80f + 0.20f * expandProgress.value
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                        }
+                    )
+                    Text(
+                        text = systemStatus.carrierName.ifBlank { stringResource(R.string.carrier_fallback) },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = tokens.textPrimary,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = ((expandProgress.value - 0.15f) / 0.65f).coerceIn(0f, 1f)
+                        }
+                    )
+                }
+
+                // Header Row 2: Date + Signal / Wi-Fi / Pill Battery Status Cluster
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .padding(top = 2.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = dateText,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                        color = tokens.textSecondary
+                    )
+                    PixelStatusCluster(systemStatus = systemStatus)
+                }
+
+                // 2. Smoothly Expanding Brightness Slider (zero recreation; height 0 -> full)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expandableVerticalReveal { expandProgress.value }
+                        .graphicsLayer {
+                            val p = expandProgress.value
+                            alpha = ((p - 0.12f) / 0.68f).coerceIn(0f, 1f)
+                            translationY = (1f - p) * -14f
+                        }
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        ExpressiveBrightnessSlider(
+                            value = systemStatus.brightness,
+                            onValueChange = { value -> controller.setBrightness(value) },
+                            canWriteSettings = canWriteSettings,
+                            onRequestWriteSettings = { PermissionHelper.openWriteSettings(context) },
+                            barHeightDp = brightnessHeightDp
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+                }
+
+                // 3. Single Unified 4x4 Tile Grid (compact 2 rows in Stage 1 -> full 4 rows in Stage 2)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .interpolatedGridHeight(compactGridHeightPx) { expandProgress.value }
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = expandProgress.value > 0.35f && !editMode,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("qs_tiles_pager"),
+                        pageSpacing = 12.dp,
+                        verticalAlignment = Alignment.Top
+                    ) { page ->
+                        val rows = if (page == 0) page0Rows else page1Rows
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(rowGapDp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (rows.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(110.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(tokens.surfaceCard.copy(alpha = 0.88f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.tile_empty_page),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.textSecondary
+                                    )
+                                }
+                            } else {
+                                rows.forEach { rowItems ->
+                                    val totalSpan = rowItems.sumOf { if (it.isLarge) 2 else 1 }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        rowItems.forEach { placement ->
+                                            val spec = resolveTileSpec(
+                                                id = placement.id,
+                                                systemStatus = systemStatus,
+                                                controller = controller,
+                                                context = context,
+                                                onFeedback = { showFeedbackMessage = it },
+                                                onScreenshotClick = handleScreenshotClick,
+                                                onRequestBluetoothPermission = onRequestBluetoothPermission
+                                            )
+                                            val weightVal = if (placement.isLarge) 2f else 1f
+                                            val onTileClick = {
+                                                if (editMode) editingTile = placement
+                                                else spec.onClick()
+                                            }
+                                            val onTileLongClick: (() -> Unit)? =
+                                                if (editMode) null else spec.onLongClick
+
+                                            if (placement.isLarge) {
+                                                ExpressiveLargeTile(
+                                                    title = spec.title,
+                                                    subtitle = spec.subtitle,
+                                                    icon = spec.icon,
+                                                    active = spec.active,
+                                                    onClick = onTileClick,
+                                                    onLongClick = onTileLongClick,
+                                                    height = safeTileHeight.dp,
+                                                    editMode = editMode,
+                                                    modifier = Modifier.weight(weightVal),
+                                                    testTag = "tile_${placement.id.name.lowercase()}"
+                                                )
+                                            } else {
+                                                ExpressiveSmallTile(
+                                                    label = spec.title,
+                                                    icon = spec.icon,
+                                                    active = spec.active,
+                                                    onClick = onTileClick,
+                                                    onLongClick = onTileLongClick,
+                                                    height = safeTileHeight.dp,
+                                                    editMode = editMode,
+                                                    modifier = Modifier.weight(weightVal),
+                                                    testTag = "tile_${placement.id.name.lowercase()}"
+                                                )
+                                            }
+                                        }
+                                        if (totalSpan < TileLayoutDefaults.COLS_PER_ROW) {
+                                            Spacer(
+                                                modifier = Modifier.weight(
+                                                    (TileLayoutDefaults.COLS_PER_ROW - totalSpan).toFloat()
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. Pager Dots + Small Inline Edit Pencil (NO circle bg) aligned right on same row
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expandableVerticalReveal { expandProgress.value }
+                        .graphicsLayer {
+                            alpha = ((expandProgress.value - 0.30f) / 0.60f).coerceIn(0f, 1f)
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            repeat(2) { idx ->
+                                val selected = pagerState.currentPage == idx
+                                val dotWidth by animateDpAsState(
+                                    targetValue = if (selected) 20.dp else 7.dp,
+                                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                    label = "pager_dot_w"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .padding(horizontal = 3.dp)
+                                        .width(dotWidth)
+                                        .height(7.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (selected) tokens.tileActive
+                                            else tokens.tileInactive.copy(alpha = 0.72f)
+                                        )
+                                )
+                            }
+                        }
+
+                        // Small uncircled pencil icon aligned right, preserving 48.dp touch target
+                        IconButton(
+                            onClick = {
+                                editMode = !editMode
+                                if (!editMode) editingTile = null
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .testTag("inline_edit_tiles_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.cd_edit_tiles),
+                                tint = if (editMode) tokens.accentPrimary else tokens.textPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Edit Mode drawer (when inline pencil is toggled in expanded state)
+            AnimatedVisibility(
+                visible = editMode,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150))
+            ) {
+                HiddenTilesDrawer(
+                    hiddenTiles = hiddenTiles,
+                    activePage = pagerState.currentPage,
+                    onAddTile = { tileId ->
+                        runCatching {
+                            val targetPage = pagerState.currentPage
+                            val currentItems = tileLayout.filter { it.page == targetPage && it.visible }
+                            val maxOrder = currentItems.maxOfOrNull { it.order } ?: -1
+                            val candidate = currentItems + tileLayout.first { it.id == tileId }
+                                .copy(visible = true, page = targetPage, order = maxOrder + 1)
+                            if (packTilesIntoRows(candidate).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
+                                showFeedbackMessage = msgPageFull
+                            } else {
+                                onUpdateTileLayout(
+                                    tileLayout.map { item ->
                                         if (item.id == tileId) item.copy(
                                             visible = true,
                                             page = targetPage,
                                             order = maxOrder + 1
                                         ) else item
                                     }
-                                    onUpdateTileLayout(updated)
-                                }
-                            }
-                        },
-                        onResetTileLayout = {
-                            runCatching {
-                                onResetTileLayout()
-                                showFeedbackMessage = msgLayoutRestored
-                            }
-                        },
-                        onFeedback = { showFeedbackMessage = it },
-                        onScreenshotClick = {
-                            // Close Control Center FIRST, then fire screenshot after 400ms
-                            onClose()
-                            controller.triggerScreenshotDelayed(
-                                onMissingAccessibility = {
-                                    runCatching {
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            msgMissingAccessShot,
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                },
-                                delayMs = 400L
-                            )
-                        },
-                        onRequestWriteSettings = { PermissionHelper.openWriteSettings(context) },
-                        onOpenSettings = onOpenSettings,
-                        onPowerPressed = {
-                            if (!controller.triggerPowerDialog()) {
-                                showPowerCard = true
+                                )
                             }
                         }
-                    )
-                }
+                    },
+                    onResetLayout = {
+                        runCatching {
+                            onResetTileLayout()
+                            showFeedbackMessage = msgLayoutRestored
+                        }
+                    },
+                    onDone = {
+                        editMode = false
+                        editingTile = null
+                    },
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+
+            // 5. Middle Flexible Area: Notifications (Stage 1) fading smoothly into empty breathing space (Stage 2)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                // Free space drag interceptor for Stage 2 when notifications are faded out
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .panelVerticalDragInterceptor(
+                            enabled = gesturesEnabled && !showNotificationsInteractive,
+                            keys = "stage2_open_space",
+                            onDragDelta = ::applyPanelDrag,
+                            onDragEnd = ::settleDrag
+                        )
+                )
+
+                val showEmptyCard = !hasListenerAccess || notifications.isEmpty()
+                NotificationsSection(
+                    notifications = notifications,
+                    hasListenerAccess = hasListenerAccess,
+                    listState = notificationsListState,
+                    nestedScrollConnection = if (showNotificationsInteractive) notificationsNestedScroll else null,
+                    onNotificationClick = onNotificationClick,
+                    onDismiss = onDismissNotification,
+                    onClearAll = onClearAllNotifications,
+                    onGrantAccess = onRequestNotificationAccess,
+                    headerModifier = Modifier.panelVerticalDragInterceptor(
+                        enabled = gesturesEnabled && showNotificationsInteractive,
+                        keys = "unified_notif_header",
+                        onDragDelta = ::applyPanelDrag,
+                        onDragEnd = ::settleDrag
+                    ),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 12.dp)
+                        .graphicsLayer {
+                            val p = expandProgress.value
+                            alpha = (1f - p * 1.85f).coerceIn(0f, 1f)
+                            translationY = p * 42f
+                        }
+                        .then(
+                            if (showEmptyCard && showNotificationsInteractive) {
+                                Modifier.panelVerticalDragInterceptor(
+                                    enabled = gesturesEnabled,
+                                    keys = "unified_empty_notifs",
+                                    onDragDelta = ::applyPanelDrag,
+                                    onDragEnd = ::settleDrag
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
             }
 
             AnimatedVisibility(
@@ -663,15 +973,66 @@ fun ControlCenterOverlayHost(
                 }
             }
 
-            // Discreet bottom pill drag handle — visual indicator & also interactive
+            // 6. Bottom Footer: ONLY Settings (neutral -> opens Android System Settings) & Power (dynamic accent)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .expandableVerticalReveal { expandProgress.value }
+                    .graphicsLayer {
+                        val p = expandProgress.value
+                        alpha = ((p - 0.35f) / 0.55f).coerceIn(0f, 1f)
+                        translationY = (1f - p) * 18f
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .panelVerticalDragInterceptor(
+                            enabled = gesturesEnabled,
+                            keys = "unified_footer",
+                            onDragDelta = ::applyPanelDrag,
+                            onDragEnd = ::settleDrag
+                        )
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Settings button (neutral surfaceContainerHigh -> opens native Android Settings)
+                        FooterActionCircle(
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = stringResource(R.string.cd_settings),
+                            containerColor = tokens.surfaceCardElevated,
+                            contentColor = tokens.textPrimary,
+                            onClick = onOpenSettings,
+                            testTag = "footer_settings_button"
+                        )
+                        // Power button styled with dynamic theme accent (primaryContainer / onPrimaryContainer)
+                        FooterActionCircle(
+                            icon = Icons.Rounded.PowerSettingsNew,
+                            contentDescription = stringResource(R.string.cd_power_menu),
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            onClick = {
+                                if (!controller.triggerPowerDialog()) {
+                                    showPowerCard = true
+                                }
+                            },
+                            testTag = "footer_power_button"
+                        )
+                    }
+                }
+            }
+
+            // 7. Discreet bottom pill handle (matches Pixel Android 16 screenshot)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(26.dp)
                     .testTag("bottom_drag_handle")
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
-                        keys = stage,
+                        keys = "unified_bottom_handle",
                         onDragDelta = ::applyPanelDrag,
                         onDragEnd = ::settleDrag
                     )
@@ -679,10 +1040,14 @@ fun ControlCenterOverlayHost(
                         interactionSource = null,
                         indication = ripple(bounded = false)
                     ) {
-                        if (stage == 1) stage = 2 else {
-                            editMode = false
-                            editingTile = null
-                            stage = 1
+                        scope.launch {
+                            if (expandProgress.value < 0.5f) {
+                                expandProgress.animateTo(1f, panelSpring)
+                            } else {
+                                editMode = false
+                                editingTile = null
+                                expandProgress.animateTo(0f, panelSpring)
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center
@@ -692,12 +1057,12 @@ fun ControlCenterOverlayHost(
                         .width(44.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(tokens.outline)
+                        .background(tokens.textPrimary.copy(alpha = 0.72f))
                 )
             }
         }
 
-        // Embedded in-tree Quick Edit Card (zero new Android Window -> prevents BadTokenException)
+        // Embedded in-tree Quick Edit Card (zero extra Android Window -> avoids BadTokenException)
         AnimatedVisibility(
             visible = editingTile != null,
             enter = fadeIn(tween(180, easing = FastOutSlowInEasing)),
@@ -718,10 +1083,10 @@ fun ControlCenterOverlayHost(
                             val updated = tileLayout.map { item ->
                                 if (item.id == target.id) item.copy(isLarge = !item.isLarge) else item
                             }
-                            val targetPageRows = packTilesIntoRows(
-                                updated.filter { it.page == target.page && it.visible }
-                            )
-                            if (targetPageRows.size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
+                            if (packTilesIntoRows(
+                                    updated.filter { it.page == target.page && it.visible }
+                                ).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE
+                            ) {
                                 showFeedbackMessage = msgPageFull
                             } else {
                                 onUpdateTileLayout(updated)
@@ -769,20 +1134,22 @@ fun ControlCenterOverlayHost(
                             if (packTilesIntoRows(candidate).size > TileLayoutDefaults.MAX_ROWS_PER_PAGE) {
                                 showFeedbackMessage = msgPageFull
                             } else {
-                                val updated = tileLayout.map { item ->
-                                    if (item.id == target.id) item.copy(page = destPage, order = maxOrder + 1)
-                                    else item
-                                }
-                                onUpdateTileLayout(updated)
+                                onUpdateTileLayout(
+                                    tileLayout.map { item ->
+                                        if (item.id == target.id) item.copy(page = destPage, order = maxOrder + 1)
+                                        else item
+                                    }
+                                )
                             }
                         }
                     },
                     onRemove = {
                         runCatching {
-                            val updated = tileLayout.map { item ->
-                                if (item.id == target.id) item.copy(visible = false) else item
-                            }
-                            onUpdateTileLayout(updated)
+                            onUpdateTileLayout(
+                                tileLayout.map { item ->
+                                    if (item.id == target.id) item.copy(visible = false) else item
+                                }
+                            )
                         }
                     },
                     onDismiss = { editingTile = null }
@@ -805,457 +1172,68 @@ fun ControlCenterOverlayHost(
 }
 
 @Composable
-private fun StageOneContent(
-    clockText: String,
-    dateText: String,
-    systemStatus: SystemStatus,
-    notifications: List<NotificationItem>,
-    hasListenerAccess: Boolean,
-    listState: LazyListState,
-    nestedScrollConnection: NestedScrollConnection,
-    gesturesEnabled: Boolean,
-    tileHeightDp: Int,
-    onRequestBluetoothPermission: (() -> Unit)?,
-    onVerticalDragDelta: (Float) -> Unit,
-    onVerticalDragEnd: (Float) -> Unit,
-    controller: SystemController,
-    onFeedback: (String) -> Unit,
-    onNotificationClick: (NotificationItem) -> Unit,
-    onDismissNotification: (String) -> Unit,
-    onClearAllNotifications: () -> Unit,
-    onRequestNotificationAccess: () -> Unit
-) {
+private fun PixelStatusCluster(systemStatus: SystemStatus) {
     val tokens = PixelQsThemeTokens.current
-    val context = LocalContext.current
-    val showEmptyCard = !hasListenerAccess || notifications.isEmpty()
-    val pillHeight = (tileHeightDp * 0.85f).roundToInt().coerceIn(48, 72).dp
+    val batteryBg = if (systemStatus.battery.isCharging) tokens.tileActive else tokens.textPrimary
+    val batteryFg = if (systemStatus.battery.isCharging) tokens.onTileActive else tokens.panelBackground
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Header + 4 quick pills + gaps: vertical drag works anywhere (even starting on pills!)
-        // while taps, long-presses, and horizontal drags remain 100% preserved.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .panelVerticalDragInterceptor(
-                    enabled = gesturesEnabled,
-                    keys = "stage1_top",
-                    onDragDelta = onVerticalDragDelta,
-                    onDragEnd = onVerticalDragEnd
-                )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = clockText,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = tokens.textPrimary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = dateText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.textSecondary,
-                        modifier = Modifier.padding(bottom = 3.dp)
-                    )
-                }
-                StatusCluster(systemStatus = systemStatus, showCarrier = false)
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ExpressiveCompactPill(
-                    label = stringResource(R.string.tile_wifi),
-                    icon = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                    active = systemStatus.wifiEnabled,
-                    onClick = { controller.openWifiPanel() },
-                    onLongClick = { controller.openWifiPanel() },
-                    height = pillHeight,
-                    modifier = Modifier.weight(1f),
-                    testTag = "stage1_wifi_pill"
-                )
-                ExpressiveCompactPill(
-                    label = stringResource(R.string.tile_bluetooth),
-                    icon = if (systemStatus.bluetoothEnabled) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
-                    active = systemStatus.bluetoothEnabled,
-                    onClick = {
-                        controller.toggleBluetooth(
-                            onNeedsPermission = {
-                                onFeedback(context.getString(R.string.msg_bt_perm_needed))
-                                onRequestBluetoothPermission?.invoke()
-                            },
-                            onFallbackSettings = {
-                                onFeedback(context.getString(R.string.msg_bt_fallback_settings))
-                            }
-                        )
-                    },
-                    onLongClick = { controller.openBluetoothSettings() },
-                    height = pillHeight,
-                    modifier = Modifier.weight(1f),
-                    testTag = "stage1_bt_pill"
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ExpressiveCompactPill(
-                    label = stringResource(R.string.tile_dnd_short),
-                    icon = Icons.Rounded.DoNotDisturbOn,
-                    active = systemStatus.dndEnabled,
-                    onClick = {
-                        val ok = controller.toggleDnd()
-                        if (!ok) onFeedback(context.getString(R.string.msg_grant_dnd))
-                    },
-                    onLongClick = { PermissionHelper.openDndPolicySettings(context) },
-                    height = pillHeight,
-                    modifier = Modifier.weight(1f),
-                    testTag = "stage1_dnd_pill"
-                )
-                ExpressiveCompactPill(
-                    label = stringResource(R.string.tile_flashlight),
-                    icon = if (systemStatus.flashlightEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                    active = systemStatus.flashlightEnabled,
-                    onClick = {
-                        val errRes = controller.toggleFlashlight()
-                        if (errRes != null) onFeedback(context.getString(errRes))
-                    },
-                    height = pillHeight,
-                    modifier = Modifier.weight(1f),
-                    testTag = "stage1_flash_pill"
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        // Notifications area:
-        // - When empty or access disabled, drag works directly anywhere on this area too.
-        // - When populated, NestedScrollConnection handles top pull-to-expand and bottom pull-to-close,
-        //   while keeping LazyColumn scrolling and SwipeToDismissBox horizontal swipes 100% intact.
-        NotificationsSection(
-            notifications = notifications,
-            hasListenerAccess = hasListenerAccess,
-            listState = listState,
-            nestedScrollConnection = nestedScrollConnection,
-            onNotificationClick = onNotificationClick,
-            onDismiss = onDismissNotification,
-            onClearAll = onClearAllNotifications,
-            onGrantAccess = onRequestNotificationAccess,
-            headerModifier = Modifier.panelVerticalDragInterceptor(
-                enabled = gesturesEnabled,
-                keys = "stage1_notif_header",
-                onDragDelta = onVerticalDragDelta,
-                onDragEnd = onVerticalDragEnd
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (showEmptyCard) {
-                        Modifier.panelVerticalDragInterceptor(
-                            enabled = gesturesEnabled,
-                            keys = "stage1_empty_notifs",
-                            onDragDelta = onVerticalDragDelta,
-                            onDragEnd = onVerticalDragEnd
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = if (systemStatus.airplaneModeEnabled) Icons.Rounded.SignalCellularOff else Icons.Rounded.SignalCellular4Bar,
+            contentDescription = stringResource(R.string.cd_signal),
+            tint = tokens.textPrimary,
+            modifier = Modifier.size(16.dp)
         )
+        Icon(
+            imageVector = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+            contentDescription = stringResource(R.string.tile_wifi),
+            tint = tokens.textPrimary,
+            modifier = Modifier.size(16.dp)
+        )
+        // Compact Android 16 Pixel pill battery badge
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(batteryBg)
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "${systemStatus.battery.levelPercent}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = batteryFg
+            )
+        }
     }
 }
 
 @Composable
-private fun StageTwoContent(
-    clockText: String,
-    dateText: String,
-    systemStatus: SystemStatus,
-    tileLayout: List<TilePlacement>,
-    canWriteSettings: Boolean,
-    editMode: Boolean,
-    scrollState: androidx.compose.foundation.ScrollState,
-    nestedScrollConnection: NestedScrollConnection,
-    gesturesEnabled: Boolean,
-    tileHeightDp: Int,
-    brightnessHeightDp: Int,
-    onRequestBluetoothPermission: (() -> Unit)?,
-    onVerticalDragDelta: (Float) -> Unit,
-    onVerticalDragEnd: (Float) -> Unit,
-    controller: SystemController,
-    context: Context,
-    onToggleEditMode: () -> Unit,
-    onSelectTileForEdit: (TilePlacement) -> Unit,
-    onAddHiddenTile: (TileId, Int) -> Unit,
-    onResetTileLayout: () -> Unit,
-    onFeedback: (String) -> Unit,
-    onScreenshotClick: () -> Unit,
-    onRequestWriteSettings: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onPowerPressed: () -> Unit
+private fun FooterActionCircle(
+    icon: ImageVector,
+    contentDescription: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    testTag: String
 ) {
-    val tokens = PixelQsThemeTokens.current
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
-    val hiddenTiles by remember(tileLayout) {
-        derivedStateOf { tileLayout.filter { !it.visible } }
-    }
-
-    Column(
+    Box(
         modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(nestedScrollConnection)
-            .verticalScroll(scrollState)
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(containerColor)
+            .testTag(testTag)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        // Header: vertical drag works directly here even if screen is scrollable
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .panelVerticalDragInterceptor(
-                    enabled = gesturesEnabled,
-                    keys = "stage2_header",
-                    onDragDelta = onVerticalDragDelta,
-                    onDragEnd = onVerticalDragEnd
-                )
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column {
-                Text(
-                    text = clockText,
-                    style = MaterialTheme.typography.displayLarge,
-                    color = tokens.textPrimary
-                )
-                Text(
-                    text = dateText,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.textSecondary
-                )
-            }
-            Box(modifier = Modifier.padding(top = 14.dp)) {
-                StatusCluster(systemStatus = systemStatus, showCarrier = true)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Android 16 QPR1 rectangular brightness slider (zero percentage text)
-        ExpressiveBrightnessSlider(
-            value = systemStatus.brightness,
-            onValueChange = { value -> controller.setBrightness(value) },
-            canWriteSettings = canWriteSettings,
-            onRequestWriteSettings = onRequestWriteSettings,
-            barHeightDp = brightnessHeightDp
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp)
         )
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // 4x4 grid (4 columns x up to 4 rows per page)
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("qs_tiles_pager"),
-            pageSpacing = 12.dp,
-            verticalAlignment = Alignment.Top
-        ) { page ->
-            val packedRows by remember(tileLayout, page) {
-                derivedStateOf {
-                    packTilesIntoRows(
-                        tileLayout.filter { it.page == page && it.visible }.sortedBy { it.order }
-                    ).take(TileLayoutDefaults.MAX_ROWS_PER_PAGE)
-                }
-            }
-
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (packedRows.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(tokens.surfaceCard),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.tile_empty_page),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.textSecondary
-                        )
-                    }
-                } else {
-                    packedRows.forEach { rowItems ->
-                        val totalSpan = rowItems.sumOf { if (it.isLarge) 2 else 1 }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            rowItems.forEach { placement ->
-                                val spec = resolveTileSpec(
-                                    id = placement.id,
-                                    systemStatus = systemStatus,
-                                    controller = controller,
-                                    context = context,
-                                    onFeedback = onFeedback,
-                                    onScreenshotClick = onScreenshotClick,
-                                    onRequestBluetoothPermission = onRequestBluetoothPermission
-                                )
-                                val weightVal = if (placement.isLarge) 2f else 1f
-                                val clickHandler = {
-                                    if (editMode) onSelectTileForEdit(placement)
-                                    else spec.onClick()
-                                }
-                                val longClickHandler: (() -> Unit)? = if (editMode) null else spec.onLongClick
-                                if (placement.isLarge) {
-                                    ExpressiveLargeTile(
-                                        title = spec.title,
-                                        subtitle = spec.subtitle,
-                                        icon = spec.icon,
-                                        active = spec.active,
-                                        onClick = clickHandler,
-                                        onLongClick = longClickHandler,
-                                        height = tileHeightDp.dp,
-                                        editMode = editMode,
-                                        modifier = Modifier.weight(weightVal),
-                                        testTag = "tile_${placement.id.name.lowercase()}"
-                                    )
-                                } else {
-                                    ExpressiveSmallTile(
-                                        label = spec.title,
-                                        icon = spec.icon,
-                                        active = spec.active,
-                                        onClick = clickHandler,
-                                        onLongClick = longClickHandler,
-                                        height = tileHeightDp.dp,
-                                        editMode = editMode,
-                                        modifier = Modifier.weight(weightVal),
-                                        testTag = "tile_${placement.id.name.lowercase()}"
-                                    )
-                                }
-                            }
-                            if (totalSpan < TileLayoutDefaults.COLS_PER_ROW) {
-                                Spacer(
-                                    modifier = Modifier.weight(
-                                        (TileLayoutDefaults.COLS_PER_ROW - totalSpan).toFloat()
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .panelVerticalDragInterceptor(
-                    enabled = gesturesEnabled,
-                    keys = "stage2_dots",
-                    onDragDelta = onVerticalDragDelta,
-                    onDragEnd = onVerticalDragEnd
-                ),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            repeat(2) { idx ->
-                val selected = pagerState.currentPage == idx
-                val dotWidth by animateDpAsState(
-                    targetValue = if (selected) 20.dp else 8.dp,
-                    animationSpec = tween(200, easing = FastOutSlowInEasing),
-                    label = "pager_dot_w"
-                )
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .width(dotWidth)
-                        .height(8.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) tokens.accentPrimary else tokens.tileInactive)
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = editMode,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150))
-        ) {
-            HiddenTilesDrawer(
-                hiddenTiles = hiddenTiles,
-                activePage = pagerState.currentPage,
-                onAddTile = { id -> onAddHiddenTile(id, pagerState.currentPage) },
-                onResetLayout = onResetTileLayout,
-                onDone = onToggleEditMode,
-                modifier = Modifier.padding(top = 14.dp)
-            )
-        }
-
-        Spacer(
-            modifier = Modifier
-                .weight(1f, fill = true)
-                .fillMaxWidth()
-                .panelVerticalDragInterceptor(
-                    enabled = gesturesEnabled,
-                    keys = "stage2_spacer",
-                    onDragDelta = onVerticalDragDelta,
-                    onDragEnd = onVerticalDragEnd
-                )
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .panelVerticalDragInterceptor(
-                    enabled = gesturesEnabled,
-                    keys = "stage2_footer",
-                    onDragDelta = onVerticalDragDelta,
-                    onDragEnd = onVerticalDragEnd
-                )
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FooterActionCircle(
-                    icon = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.cd_edit_tiles),
-                    active = editMode,
-                    onClick = onToggleEditMode,
-                    testTag = "footer_edit_button"
-                )
-                FooterActionCircle(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.cd_settings),
-                    active = false,
-                    onClick = onOpenSettings,
-                    testTag = "footer_settings_button"
-                )
-                FooterActionCircle(
-                    icon = Icons.Rounded.PowerSettingsNew,
-                    contentDescription = stringResource(R.string.cd_power_menu),
-                    active = false,
-                    onClick = onPowerPressed,
-                    testTag = "footer_power_button"
-                )
-            }
-        }
     }
 }
 
@@ -1423,77 +1401,4 @@ private fun resolveTileSpec(
             }
         }
     )
-}
-
-@Composable
-private fun StatusCluster(
-    systemStatus: SystemStatus,
-    showCarrier: Boolean
-) {
-    val tokens = PixelQsThemeTokens.current
-    val carrierText = systemStatus.carrierName.ifBlank { stringResource(R.string.carrier_fallback) }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (showCarrier) {
-            Text(
-                text = carrierText,
-                style = MaterialTheme.typography.labelMedium,
-                color = tokens.textSecondary
-            )
-        }
-        Icon(
-            imageVector = if (systemStatus.airplaneModeEnabled) Icons.Rounded.SignalCellularOff else Icons.Rounded.SignalCellular4Bar,
-            contentDescription = stringResource(R.string.cd_signal),
-            tint = tokens.textPrimary,
-            modifier = Modifier.size(16.dp)
-        )
-        Icon(
-            imageVector = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-            contentDescription = stringResource(R.string.tile_wifi),
-            tint = tokens.textPrimary,
-            modifier = Modifier.size(16.dp)
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = if (systemStatus.battery.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
-                contentDescription = stringResource(R.string.cd_battery),
-                tint = tokens.textPrimary,
-                modifier = Modifier.size(17.dp)
-            )
-            Text(
-                text = "${systemStatus.battery.levelPercent}%",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = tokens.textPrimary
-            )
-        }
-    }
-}
-
-@Composable
-private fun FooterActionCircle(
-    icon: ImageVector,
-    contentDescription: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    val tokens = PixelQsThemeTokens.current
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(if (active) tokens.tileActive else tokens.surfaceCard)
-            .testTag(testTag)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (active) tokens.onTileActive else tokens.textPrimary,
-            modifier = Modifier.size(22.dp)
-        )
-    }
 }

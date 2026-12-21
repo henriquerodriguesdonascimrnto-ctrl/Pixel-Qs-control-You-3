@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -32,11 +33,10 @@ import com.example.R
 import com.example.ui.theme.PixelQsThemeTokens
 
 /**
- * Pure Android 16 QPR1 rectangular brightness slider (v2.1):
+ * Android 16 Pixel Material 3 Expressive brightness slider:
  * - Zero numeric percentage or text overlay inside the bar
- * - Outer corners: RoundedCornerShape(16.dp), inner corners next to divider: 4.dp
- * - Solid fill and prominent vertical divider marker in MaterialTheme.colorScheme.primary
- * - Clean brightness sun icon only on the left end
+ * - Transparent outer container & thumb gap so the translucent Control Center background shows through
+ * - Solid primaryContainer fill, vertical divider marker, and clean brightness icon on the right edge
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,8 +49,10 @@ fun ExpressiveBrightnessSlider(
     barHeightDp: Int = 48
 ) {
     val tokens = PixelQsThemeTokens.current
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val fillColor = MaterialTheme.colorScheme.primaryContainer
+    val dividerColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = tokens.sliderInactive.copy(alpha = 0.88f)
+    val iconTint = tokens.textPrimary
     val interactionSource = remember { MutableInteractionSource() }
     val clamped = value.coerceIn(0.02f, 1f)
 
@@ -58,10 +60,10 @@ fun ExpressiveBrightnessSlider(
     val barHeight = safeHeight.dp
     val outerCorner = (safeHeight * 0.33f).dp
     val iconSize = (safeHeight * 0.45f).coerceIn(18f, 26f).dp
-    val containerHeight = (safeHeight + 10).dp
-    val sliderHeight = (safeHeight + 8).dp
-    val thumbOuterHeight = (safeHeight + 6).dp
-    val thumbInnerHeight = (safeHeight + 4).dp
+    val containerHeight = (safeHeight + 8).dp
+    val sliderHeight = (safeHeight + 6).dp
+    val thumbOuterHeight = (safeHeight + 4).dp
+    val thumbInnerHeight = (safeHeight + 2).dp
 
     val brightnessIcon = when {
         clamped < 0.35f -> Icons.Rounded.BrightnessLow
@@ -94,7 +96,7 @@ fun ExpressiveBrightnessSlider(
                     modifier = Modifier
                         .width(12.dp)
                         .height(thumbOuterHeight)
-                        .background(tokens.panelBackground),
+                        .background(Color.Transparent),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -102,24 +104,23 @@ fun ExpressiveBrightnessSlider(
                             .width(4.dp)
                             .height(thumbInnerHeight)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(primaryColor)
+                            .background(dividerColor)
                     )
                 }
             },
             track = { sliderState ->
                 val fraction = ((sliderState.value - sliderState.valueRange.start) /
                     (sliderState.valueRange.endInclusive - sliderState.valueRange.start))
-                    .coerceIn(0.10f, 0.96f)
+                    .coerceIn(0.08f, 0.94f)
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(barHeight)
                         .clip(RoundedCornerShape(outerCorner))
-                        .background(tokens.panelBackground)
+                        .background(Color.Transparent)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        // Left filled portion in solid primary color (proportional outer, 4.dp inner)
                         Box(
                             modifier = Modifier
                                 .weight(fraction)
@@ -132,11 +133,10 @@ fun ExpressiveBrightnessSlider(
                                         bottomEnd = 4.dp
                                     )
                                 )
-                                .background(primaryColor)
+                                .background(fillColor)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        // Right unfilled track (4.dp inner, proportional outer)
-                        val remaining = (1f - fraction).coerceAtLeast(0.04f)
+                        val remaining = (1f - fraction).coerceAtLeast(0.06f)
                         Box(
                             modifier = Modifier
                                 .weight(remaining)
@@ -149,18 +149,18 @@ fun ExpressiveBrightnessSlider(
                                         bottomEnd = outerCorner
                                     )
                                 )
-                                .background(tokens.sliderInactive)
+                                .background(inactiveColor)
                         )
                     }
 
-                    // Clean sun/brightness icon only on the left edge (zero text/percentage)
+                    // Clean brightness icon on the right end matching Android 16 Pixel QS layout
                     Icon(
                         imageVector = brightnessIcon,
                         contentDescription = stringResource(R.string.brightness_cd),
-                        tint = onPrimaryColor,
+                        tint = if (fraction > 0.88f) MaterialTheme.colorScheme.onPrimaryContainer else iconTint,
                         modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = (safeHeight * 0.28f).coerceIn(10f, 16f).dp)
+                            .align(Alignment.CenterEnd)
+                            .padding(end = (safeHeight * 0.28f).coerceIn(10f, 16f).dp)
                             .size(iconSize)
                             .let { mod ->
                                 if (!canWriteSettings) mod.clickable(onClick = onRequestWriteSettings)

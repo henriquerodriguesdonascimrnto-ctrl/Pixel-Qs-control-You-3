@@ -38,10 +38,14 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Wifi
@@ -100,7 +104,10 @@ fun SettingsScreen(
     onToggleShowTriggerGuide: (Boolean) -> Unit,
     onChangeTileHeight: (Int) -> Unit,
     onChangeBrightnessHeight: (Int) -> Unit,
+    onChangePanelOpacity: (Float) -> Unit,
     onResetDimensions: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onRefreshWallpaperNow: () -> Unit,
     onPickWallpaperImage: () -> Unit,
     usingAccessibilityOverlay: Boolean = false,
@@ -604,14 +611,24 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // NEW v3.1 Beta 2 exclusive highlighted card: Dimensions / Height customization
+            // NEW v3.2 Beta 3 exclusive highlighted card: Dimensions / Height / Opacity customization
             DimensionsCustomizationCard(
                 tileHeightDp = prefs.tileHeightDp,
                 brightnessHeightDp = prefs.brightnessHeightDp,
+                panelOpacity = prefs.panelOpacity,
                 highlightBrush = dimensionsHighlightBrush,
                 onChangeTileHeight = onChangeTileHeight,
                 onChangeBrightnessHeight = onChangeBrightnessHeight,
+                onChangePanelOpacity = onChangePanelOpacity,
                 onResetDimensions = onResetDimensions
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Backup & Restore (.json) section
+            BackupRestoreCard(
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -692,9 +709,11 @@ fun SettingsScreen(
 private fun DimensionsCustomizationCard(
     tileHeightDp: Int,
     brightnessHeightDp: Int,
+    panelOpacity: Float,
     highlightBrush: Brush,
     onChangeTileHeight: (Int) -> Unit,
     onChangeBrightnessHeight: (Int) -> Unit,
+    onChangePanelOpacity: (Float) -> Unit,
     onResetDimensions: () -> Unit
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -703,8 +722,14 @@ private fun DimensionsCustomizationCard(
         AppPreferences.MIN_BRIGHTNESS_HEIGHT_DP,
         AppPreferences.MAX_BRIGHTNESS_HEIGHT_DP
     )
+    val safeOpacity = panelOpacity.coerceIn(
+        AppPreferences.MIN_PANEL_OPACITY,
+        AppPreferences.MAX_PANEL_OPACITY
+    )
+    val opacityPercent = (safeOpacity * 100f).roundToInt()
     val isDefault = safeTileH == AppPreferences.DEFAULT_TILE_HEIGHT_DP &&
-        safeBrightH == AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP
+        safeBrightH == AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP &&
+        opacityPercent == (AppPreferences.DEFAULT_PANEL_OPACITY * 100f).roundToInt()
 
     val tileCorner = (safeTileH * 0.34f).coerceIn(16f, 26f).dp
     val brightnessOuterCorner = (safeBrightH * 0.33f).dp
@@ -830,12 +855,66 @@ private fun DimensionsCustomizationCard(
             )
         }
 
-        // Live solid miniature preview
+        // Slider 3: Translucent Panel Opacity (45% - 100%, default 75%)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Opacity,
+                        contentDescription = null,
+                        tint = tokens.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.settings_opacity_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tokens.textPrimary
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tokens.tileActive)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "$opacityPercent%",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.onTileActive
+                    )
+                }
+            }
+            Slider(
+                value = safeOpacity,
+                onValueChange = { next ->
+                    val stepped = (next * 20f).roundToInt() / 20f
+                    onChangePanelOpacity(stepped.coerceIn(AppPreferences.MIN_PANEL_OPACITY, AppPreferences.MAX_PANEL_OPACITY))
+                },
+                valueRange = AppPreferences.MIN_PANEL_OPACITY..AppPreferences.MAX_PANEL_OPACITY,
+                steps = 10,
+                colors = SliderDefaults.colors(
+                    thumbColor = tokens.accentPrimary,
+                    activeTrackColor = tokens.accentPrimary,
+                    inactiveTrackColor = tokens.tileInactive
+                ),
+                modifier = Modifier.testTag("slider_panel_opacity")
+            )
+        }
+
+        // Live translucent miniature preview
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .background(tokens.panelBackground)
+                .background(tokens.panelBackground.copy(alpha = safeOpacity))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -978,6 +1057,110 @@ private fun DimensionsCustomizationCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = if (isDefault) tokens.textSecondary else tokens.textPrimary
             )
+        }
+    }
+}
+
+@Composable
+private fun BackupRestoreCard(
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit
+) {
+    val tokens = PixelQsThemeTokens.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(tokens.surfaceCard)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tokens.tileActive),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SaveAlt,
+                    contentDescription = null,
+                    tint = tokens.onTileActive,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_backup_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.settings_backup_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onExportBackup,
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.tileActive,
+                    contentColor = tokens.onTileActive
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("backup_export_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.settings_backup_export),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            OutlinedButton(
+                onClick = onImportBackup,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("backup_import_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileUpload,
+                    contentDescription = null,
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.settings_backup_import),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

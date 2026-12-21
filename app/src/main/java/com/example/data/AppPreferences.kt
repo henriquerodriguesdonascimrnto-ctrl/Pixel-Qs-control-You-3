@@ -70,6 +70,7 @@ class AppPreferences private constructor(context: Context) {
             triggerHeightDp = prefs.getInt(KEY_TRIGGER_HEIGHT_DP, 40).coerceIn(24, 64),
             tileHeightDp = prefs.getInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP).coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP),
             brightnessHeightDp = prefs.getInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP).coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP),
+            panelOpacity = prefs.getFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY).coerceIn(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY),
             showTriggerGuide = prefs.getBoolean(KEY_SHOW_TRIGGER_GUIDE, false),
             serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false),
             themeMode = ThemeMode.entries[themeOrdinal],
@@ -184,17 +185,76 @@ class AppPreferences private constructor(context: Context) {
         )
     }
 
+    fun setPanelOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY)
+        updateAsync(
+            transform = { it.copy(panelOpacity = clamped) },
+            persist = { putFloat(KEY_PANEL_OPACITY, clamped) }
+        )
+    }
+
     fun resetDimensions() {
         updateAsync(
             transform = {
                 it.copy(
                     tileHeightDp = DEFAULT_TILE_HEIGHT_DP,
-                    brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP
+                    brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP,
+                    panelOpacity = DEFAULT_PANEL_OPACITY
                 )
             },
             persist = {
                 putInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP)
                 putInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP)
+                putFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY)
+            }
+        )
+    }
+
+    /**
+     * Atomically applies a validated backup snapshot in memory and persists all fields
+     * in a single batched SharedPreferences write on Dispatchers.IO.
+     */
+    fun applyBackup(restored: AppPrefsSnapshot) {
+        val normalizedLayout = normalizeOrders(restored.tileLayout)
+        val serializedLayout = TileLayoutDefaults.serialize(normalizedLayout)
+        val safeTileH = restored.tileHeightDp.coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP)
+        val safeBrightH = restored.brightnessHeightDp.coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP)
+        val safeOpacity = restored.panelOpacity.coerceIn(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY)
+        val safeTriggerH = restored.triggerHeightDp.coerceIn(24, 64)
+
+        updateAsync(
+            transform = { current ->
+                current.copy(
+                    activePaletteId = restored.activePaletteId,
+                    dynamicWallpaperEnabled = restored.dynamicWallpaperEnabled,
+                    amoledDeepBlack = restored.amoledDeepBlack,
+                    blockSystemShade = restored.blockSystemShade,
+                    appLanguage = restored.appLanguage,
+                    triggerPosition = restored.triggerPosition,
+                    triggerHeightDp = safeTriggerH,
+                    tileHeightDp = safeTileH,
+                    brightnessHeightDp = safeBrightH,
+                    panelOpacity = safeOpacity,
+                    showTriggerGuide = restored.showTriggerGuide,
+                    themeMode = restored.themeMode,
+                    tileLayout = normalizedLayout,
+                    prefsLoaded = true
+                )
+            },
+            persist = {
+                putString(KEY_PALETTE_ID, restored.activePaletteId)
+                putBoolean(KEY_DYNAMIC_WALLPAPER, restored.dynamicWallpaperEnabled)
+                putBoolean(KEY_AMOLED_DEEP_BLACK, restored.amoledDeepBlack)
+                putBoolean(KEY_BLOCK_SYSTEM_SHADE, restored.blockSystemShade)
+                putInt(KEY_APP_LANGUAGE, restored.appLanguage.ordinal)
+                putInt(KEY_TRIGGER_POSITION, restored.triggerPosition.ordinal)
+                putInt(KEY_TRIGGER_HEIGHT_DP, safeTriggerH)
+                putInt(KEY_TILE_HEIGHT_DP, safeTileH)
+                putInt(KEY_BRIGHTNESS_HEIGHT_DP, safeBrightH)
+                putFloat(KEY_PANEL_OPACITY, safeOpacity)
+                putBoolean(KEY_SHOW_TRIGGER_GUIDE, restored.showTriggerGuide)
+                putInt(KEY_THEME_MODE, restored.themeMode.ordinal)
+                putString(KEY_TILE_LAYOUT, serializedLayout)
             }
         )
     }
@@ -256,6 +316,7 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_TRIGGER_HEIGHT_DP = "trigger_height_dp_v3"
         private const val KEY_TILE_HEIGHT_DP = "tile_height_dp_v31"
         private const val KEY_BRIGHTNESS_HEIGHT_DP = "brightness_height_dp_v31"
+        private const val KEY_PANEL_OPACITY = "panel_opacity_v32"
         private const val KEY_SHOW_TRIGGER_GUIDE = "show_trigger_guide"
         private const val KEY_SERVICE_ENABLED = "service_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -270,6 +331,10 @@ class AppPreferences private constructor(context: Context) {
         const val DEFAULT_BRIGHTNESS_HEIGHT_DP = 48
         const val MIN_BRIGHTNESS_HEIGHT_DP = 36
         const val MAX_BRIGHTNESS_HEIGHT_DP = 68
+
+        const val DEFAULT_PANEL_OPACITY = 0.75f
+        const val MIN_PANEL_OPACITY = 0.45f
+        const val MAX_PANEL_OPACITY = 1.0f
 
         @Volatile
         private var instance: AppPreferences? = null

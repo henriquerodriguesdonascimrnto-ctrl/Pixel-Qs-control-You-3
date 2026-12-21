@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">Centro en 2 etapas • Material 3 Expressive</string>
-    <string name="splash_version">v3.1 Beta 2</string>
+    <string name="splash_version">v3.2 Beta 3</string>
 
     <!-- Servicio y Accesibilidad -->
     <string name="service_notification_channel_name">Servicio Pixel Qs</string>
@@ -54,6 +54,11 @@
     <string name="settings_tile_height_label">Altura de Accesos (Tiles / Píldoras)</string>
     <string name="settings_brightness_height_label">Altura de la Barra de Brillo</string>
     <string name="settings_dimensions_reset">Restaurar estándar</string>
+    <string name="settings_opacity_label">Opacidad del panel</string>
+    <string name="settings_backup_title">Copia y Restauración</string>
+    <string name="settings_backup_desc">Exporta o importa dimensiones, colores, opacidad, orden de bloques y gestos en un archivo .json</string>
+    <string name="settings_backup_export">Exportar (.json)</string>
+    <string name="settings_backup_import">Importar (.json)</string>
     <string name="settings_dynamic_wp_title">Color Dinámico Automático (Fondo)</string>
     <string name="settings_dynamic_wp_desc">Extrae el color dominante (64×64px) al cambiar el fondo</string>
     <string name="settings_block_shade_title">Bloquear centro original del sistema</string>
@@ -182,4 +187,9 @@
     <string name="msg_torch_error">No se pudo cambiar la linterna</string>
     <string name="msg_bt_perm_needed">Concede el permiso de Bluetooth en los ajustes de la app</string>
     <string name="msg_bt_fallback_settings">El sistema restringió el cambio directo — abriendo ajustes de Bluetooth</string>
+    <string name="msg_backup_export_ok">¡Copia de seguridad guardada!</string>
+    <string name="msg_backup_export_err">No se pudo exportar la copia.</string>
+    <string name="msg_backup_import_ok">¡Copia restaurada y aplicada!</string>
+    <string name="msg_backup_import_invalid">Archivo de copia inválido o incompatible.</string>
+    <string name="msg_backup_import_err">No se pudo leer el archivo seleccionado.</string>
 </resources>
