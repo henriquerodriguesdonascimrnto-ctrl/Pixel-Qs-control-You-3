@@ -1,7 +1,8 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">Centro en 2 etapas • Material 3 Expressive</string>
-    <string name="splash_version">v3.2.5 Beta 3</string>
+    <string name="splash_version">v3.2.6 Beta 3</string>
+    <string name="badge_new">NUEVO</string>
 
     <!-- Servicio y Accesibilidad -->
     <string name="service_notification_channel_name">Servicio Pixel Qs</string>

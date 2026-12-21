@@ -65,12 +65,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,6 +100,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.AnimationSpeed
 import com.example.data.AppPreferences
@@ -130,14 +131,25 @@ private data class ResolvedTileSpec(
 
 private enum class DragAxis { UNDECIDED, VERTICAL, HORIZONTAL }
 
+private const val STAGE_CLOSED = 0f
+private const val STAGE_ONE = 1f
+private const val STAGE_TWO = 2f
+
+// Native Pixel fling physics thresholds (px/s)
+private const val FLING_CLOSE_FROM_STAGE2_VY = -1800f
+private const val FLING_COLLAPSE_FROM_STAGE2_VY = -550f
+private const val FLING_CLOSE_FROM_STAGE1_VY = -420f
+private const val FLING_EXPAND_VY = 750f
+
 /**
- * Intercepts vertical drags on PointerEventPass.Initial so users can continuously expand
- * (Stage 1 -> Stage 2) or collapse/close from anywhere — including over tiles, header, and gaps —
- * while leaving taps, long clicks, horizontal pager swipes, and notification swipes intact.
+ * Intercepts vertical drags on PointerEventPass.Initial so users can drag anywhere
+ * on the Control Center (including free areas, header, tiles, and gaps) with VelocityTracker,
+ * while preserving taps, long presses, horizontal pager swipes, and notification swipes.
  */
 private fun Modifier.panelVerticalDragInterceptor(
     enabled: Boolean,
     keys: Any?,
+    onDragStart: () -> Unit = {},
     onDragDelta: (Float) -> Unit,
     onDragEnd: (velocityY: Float) -> Unit
 ): Modifier = this.pointerInput(enabled, keys) {
@@ -176,6 +188,7 @@ private fun Modifier.panelVerticalDragInterceptor(
                 } else if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx) * 1.15f) {
                     axis = DragAxis.VERTICAL
                     captured = true
+                    onDragStart()
                 }
             }
 
@@ -200,14 +213,16 @@ fun openAndroidSystemSettings(context: Context) {
 }
 
 /**
- * Unified GPU-Accelerated Pixel Android 16 Control Center (v3.2.5 Beta 3):
- * - Pre-measured single tree — ZERO Measure/Layout passes during open, close, or Stage 1 <-> Stage 2
- * - All motion driven strictly by Modifier.graphicsLayer { translationY; alpha; scaleX; scaleY }
- *   and draw-phase clipRect (no height animation, no animateDpAsState, no animateContentSize)
- * - Default 88% translucent dynamic theme background (zero blur, zero shadowElevation)
- * - Bottom-right Settings (opens Android System Settings) & dynamic-accent Power buttons
- * - Small inline uncircled edit pencil aligned right on the pager-dots row
- * - Respects user AnimationSpeed (Standard 60 FPS / Fast / Disabled)
+ * Unified Single-Animatable GPU Control Center (v3.2.6 Beta 3):
+ * - Single Animatable(0f): 0f = closed, 1f = Stage 1 (compact), 2f = Stage 2 (expanded)
+ * - Native Pixel gesture physics with VelocityTracker:
+ *     * Stage 2 gentle swipe up -> Stage 1
+ *     * Stage 2 fast fling up (vy < -1800) or long pull past Stage 1 -> closes directly to 0f
+ *     * Stage 1 any swipe up -> closes completely to 0f
+ *     * Stage 1 swipe down -> expands to Stage 2
+ * - Zero bottom drag handle pill (clean Android 16 Pixel footer with Settings + Power only)
+ * - Instant snapTo() during drag + fast tween(150ms, FastOutSlowInEasing) on release
+ * - All motion evaluated strictly inside graphicsLayer / drawWithContent (zero Measure/Layout passes)
  */
 @Composable
 fun ControlCenterOverlayHost(
@@ -237,13 +252,20 @@ fun ControlCenterOverlayHost(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val initialProgress = if (initialStage >= 2) 1f else 0f
-    val expandProgress = remember { Animatable(initialProgress) }
-    val dismissOffsetY = remember { Animatable(0f) }
+    // Single unified progress Animatable: 0f = closed, 1f = Stage 1, 2f = Stage 2
+    val initialProgress = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
+    val panelProgress = remember { Animatable(initialProgress) }
+
+    var dragStartStage by remember { mutableIntStateOf(if (initialStage >= 2) 2 else 1) }
+    var isDragging by remember { mutableStateOf(false) }
 
     var containerHeightPx by remember { mutableFloatStateOf(1600f) }
-    var brightnessSlotHeightPx by remember { mutableFloatStateOf(with(density) { (brightnessHeightDp + 22).dp.toPx() }) }
-    var fullGridHeightPx by remember { mutableFloatStateOf(with(density) { (tileHeightDp * 4 + 30).dp.toPx() }) }
+    var brightnessSlotHeightPx by remember {
+        mutableFloatStateOf(with(density) { (brightnessHeightDp + 22).dp.toPx() })
+    }
+    var fullGridHeightPx by remember {
+        mutableFloatStateOf(with(density) { (tileHeightDp * 4 + 30).dp.toPx() })
+    }
     var isClosing by remember { mutableStateOf(false) }
 
     var editMode by remember { mutableStateOf(false) }
@@ -260,17 +282,22 @@ fun ControlCenterOverlayHost(
     var canWriteSettings by remember { mutableStateOf(false) }
 
     val expandDistancePx = remember(containerHeightPx) {
-        (containerHeightPx * 0.34f).coerceIn(220f, 440f)
+        (containerHeightPx * 0.32f).coerceIn(220f, 420f)
+    }
+    val closeDistancePx = remember(containerHeightPx) {
+        (containerHeightPx * 0.38f).coerceIn(240f, 520f)
     }
 
     LaunchedEffect(isPanelVisible) {
         if (isPanelVisible) {
             isClosing = false
+            isDragging = false
             editMode = false
             editingTile = null
             showPowerCard = false
-            dismissOffsetY.snapTo(0f)
-            expandProgress.snapTo(if (initialStage >= 2) 1f else 0f)
+            val targetStage = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
+            dragStartStage = if (initialStage >= 2) 2 else 1
+            panelProgress.snapTo(targetStage)
             nowMillis = System.currentTimeMillis()
             hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
             canWriteSettings = Settings.System.canWrite(context)
@@ -291,18 +318,11 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    // Short, crisp GPU-friendly animation specs (zero bouncy slow springs)
+    // Crisp GPU-friendly animation specs on release (tween 150ms default)
     val settleSpec: AnimationSpec<Float> = remember(animationSpeed) {
         when (animationSpeed) {
-            AnimationSpeed.STANDARD -> tween(durationMillis = 160, easing = FastOutSlowInEasing)
+            AnimationSpeed.STANDARD -> tween(durationMillis = 150, easing = FastOutSlowInEasing)
             AnimationSpeed.FAST -> tween(durationMillis = 90, easing = FastOutSlowInEasing)
-            AnimationSpeed.DISABLED -> snap()
-        }
-    }
-    val closeSpec: AnimationSpec<Float> = remember(animationSpeed) {
-        when (animationSpeed) {
-            AnimationSpeed.STANDARD -> tween(durationMillis = 140, easing = FastOutSlowInEasing)
-            AnimationSpeed.FAST -> tween(durationMillis = 80, easing = FastOutSlowInEasing)
             AnimationSpeed.DISABLED -> snap()
         }
     }
@@ -314,77 +334,102 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    fun closeSmoothly(initialVelocity: Float = 0f) {
+    fun closeDirectly(initialVelocityPxPerSec: Float = 0f) {
         if (isClosing) return
         isClosing = true
+        isDragging = false
         editMode = false
         editingTile = null
         scope.launch {
             if (animationSpeed == AnimationSpeed.DISABLED) {
-                dismissOffsetY.snapTo(-containerHeightPx.coerceAtLeast(900f))
+                panelProgress.snapTo(STAGE_CLOSED)
             } else {
-                dismissOffsetY.animateTo(
-                    targetValue = -containerHeightPx.coerceAtLeast(900f),
-                    initialVelocity = initialVelocity.coerceAtMost(-900f),
-                    animationSpec = closeSpec
+                val normalizedVel = (initialVelocityPxPerSec / closeDistancePx.coerceAtLeast(1f))
+                    .coerceAtMost(-1.5f)
+                panelProgress.animateTo(
+                    targetValue = STAGE_CLOSED,
+                    initialVelocity = normalizedVel,
+                    animationSpec = settleSpec
                 )
             }
             onClose()
         }
     }
 
+    fun beginPanelDrag() {
+        if (isClosing || isDragging) return
+        isDragging = true
+        dragStartStage = if (panelProgress.value >= 1.45f) 2 else 1
+    }
+
     fun applyPanelDrag(deltaY: Float) {
         if (isClosing || editMode || editingTile != null || showPowerCard) return
-        scope.launch {
-            val curDismiss = dismissOffsetY.value
-            val curExpand = expandProgress.value
-            if (curDismiss < 0f) {
-                val nextDismiss = curDismiss + deltaY
-                if (nextDismiss <= 0f) {
-                    dismissOffsetY.snapTo(nextDismiss.coerceAtLeast(-containerHeightPx))
+        if (!isDragging) beginPanelDrag()
+        val cur = panelProgress.value
+        val next = when {
+            cur >= STAGE_ONE && deltaY >= 0f -> {
+                (cur + deltaY / expandDistancePx).coerceIn(STAGE_CLOSED, STAGE_TWO)
+            }
+            cur > STAGE_ONE && deltaY < 0f -> {
+                val moved = cur + deltaY / expandDistancePx
+                if (moved >= STAGE_ONE) {
+                    moved
                 } else {
-                    dismissOffsetY.snapTo(0f)
-                    expandProgress.snapTo((curExpand + nextDismiss / expandDistancePx).coerceIn(0f, 1f))
-                }
-            } else if (deltaY > 0f) {
-                expandProgress.snapTo((curExpand + deltaY / expandDistancePx).coerceIn(0f, 1f))
-            } else {
-                val nextExpand = curExpand + deltaY / expandDistancePx
-                if (nextExpand >= 0f) {
-                    expandProgress.snapTo(nextExpand)
-                } else {
-                    expandProgress.snapTo(0f)
-                    val overflowPx = nextExpand * expandDistancePx
-                    dismissOffsetY.snapTo(overflowPx.coerceAtLeast(-containerHeightPx))
+                    val overflowPx = (STAGE_ONE - moved) * expandDistancePx
+                    (STAGE_ONE - overflowPx / closeDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
                 }
             }
+            cur <= STAGE_ONE && deltaY < 0f -> {
+                (cur + deltaY / closeDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
+            }
+            else -> {
+                val moved = cur + deltaY / closeDistancePx
+                if (moved <= STAGE_ONE) {
+                    moved
+                } else {
+                    val overflowPx = (moved - STAGE_ONE) * closeDistancePx
+                    (STAGE_ONE + overflowPx / expandDistancePx).coerceIn(STAGE_ONE, STAGE_TWO)
+                }
+            }
+        }
+        scope.launch {
+            panelProgress.snapTo(next)
         }
     }
 
     fun settleDrag(velocityY: Float = 0f) {
         if (isClosing) return
-        val curDismiss = dismissOffsetY.value
-        val curExpand = expandProgress.value
-        val closeThresholdPx = (containerHeightPx * 0.22f).coerceIn(140f, 360f)
-        val flingExpandThreshold = 850f
-        val flingCloseThreshold = -1050f
-        val fastFlingClose = -2300f
+        val cur = panelProgress.value
+        val startedExpanded = dragStartStage >= 2
+        isDragging = false
 
         when {
-            curDismiss < -closeThresholdPx ||
-                (curDismiss < -24f && velocityY < flingCloseThreshold) ||
-                (curExpand < 0.25f && velocityY < fastFlingClose) -> {
-                closeSmoothly(velocityY)
+            // Fast aggressive fling up from Stage 2 (or long drag past Stage 1) -> skip Stage 1 & close!
+            velocityY < FLING_CLOSE_FROM_STAGE2_VY || cur < 0.72f -> {
+                closeDirectly(velocityY)
             }
-            velocityY > flingExpandThreshold || (velocityY >= flingCloseThreshold && curExpand >= 0.42f) -> {
-                scope.launch { dismissOffsetY.animateTo(0f, settleSpec) }
-                scope.launch { expandProgress.animateTo(1f, settleSpec) }
+            startedExpanded -> {
+                if (velocityY < FLING_COLLAPSE_FROM_STAGE2_VY || cur < 1.60f) {
+                    editMode = false
+                    editingTile = null
+                    scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
+                } else {
+                    scope.launch { panelProgress.animateTo(STAGE_TWO, settleSpec) }
+                }
             }
             else -> {
-                editMode = false
-                editingTile = null
-                scope.launch { dismissOffsetY.animateTo(0f, settleSpec) }
-                scope.launch { expandProgress.animateTo(0f, settleSpec) }
+                // Started in Stage 1: any upward pull closes; downward pull expands to Stage 2
+                when {
+                    cur < 0.90f || velocityY < FLING_CLOSE_FROM_STAGE1_VY -> {
+                        closeDirectly(velocityY)
+                    }
+                    cur > 1.28f || velocityY > FLING_EXPAND_VY -> {
+                        scope.launch { panelProgress.animateTo(STAGE_TWO, settleSpec) }
+                    }
+                    else -> {
+                        scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
+                    }
+                }
             }
         }
     }
@@ -394,19 +439,19 @@ fun ControlCenterOverlayHost(
         if (externalDragPx < 0f) {
             settleDrag(0f)
         } else if (externalDragPx > 140f) {
-            val mapped = ((externalDragPx - 140f) / 360f).coerceIn(0f, 1f)
-            if (mapped > expandProgress.value) {
-                expandProgress.snapTo(mapped)
+            val mapped = STAGE_ONE + ((externalDragPx - 140f) / 360f).coerceIn(0f, 1f)
+            if (mapped > panelProgress.value) {
+                panelProgress.snapTo(mapped)
             }
         }
     }
 
     val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !isClosing
     val showNotificationsInteractive by remember {
-        derivedStateOf { expandProgress.value < 0.55f }
+        derivedStateOf { panelProgress.value < 1.55f }
     }
     val isExpandedEnough by remember {
-        derivedStateOf { expandProgress.value > 0.35f }
+        derivedStateOf { panelProgress.value > 1.35f }
     }
 
     val notificationsNestedScroll = remember(notificationsListState, gesturesEnabled) {
@@ -416,11 +461,11 @@ fun ControlCenterOverlayHost(
                 val dy = available.y
                 if (dy == 0f) return Offset.Zero
 
-                if (expandProgress.value > 0f && dy < 0f) {
+                if (panelProgress.value > STAGE_ONE && dy < 0f) {
                     applyPanelDrag(dy)
                     return Offset(0f, dy)
                 }
-                if (dismissOffsetY.value < 0f && dy > 0f) {
+                if (panelProgress.value < STAGE_ONE && dy > 0f) {
                     applyPanelDrag(dy)
                     return Offset(0f, dy)
                 }
@@ -446,7 +491,7 @@ fun ControlCenterOverlayHost(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (expandProgress.value in 0.01f..0.99f || dismissOffsetY.value < 0f) {
+                if (isDragging || panelProgress.value < STAGE_ONE || panelProgress.value in 1.01f..1.99f) {
                     settleDrag(available.y)
                     return available
                 }
@@ -454,7 +499,7 @@ fun ControlCenterOverlayHost(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (expandProgress.value in 0.01f..0.99f || dismissOffsetY.value < 0f) {
+                if (isDragging || panelProgress.value < STAGE_ONE || panelProgress.value in 1.01f..1.99f) {
                     settleDrag(available.y)
                 }
                 return Velocity.Zero
@@ -542,7 +587,7 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    // Root container — strictly GPU translationY/alpha on dismiss
+    // Root container — strictly GPU translationY/alpha driven by single Animatable(0f..2f)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -550,11 +595,9 @@ fun ControlCenterOverlayHost(
                 if (size.height > 0) containerHeightPx = size.height.toFloat()
             }
             .graphicsLayer {
-                translationY = dismissOffsetY.value
-                val dismissRatio = if (dismissOffsetY.value < 0f) {
-                    (abs(dismissOffsetY.value) / containerHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                } else 0f
-                alpha = (1f - dismissRatio * 0.45f).coerceIn(0.55f, 1f)
+                val openFrac = panelProgress.value.coerceIn(0f, 1f)
+                translationY = -(1f - openFrac) * containerHeightPx * 0.72f
+                alpha = (0.30f + 0.70f * openFrac).coerceIn(0f, 1f)
             }
             .background(panelSurfaceColor)
     ) {
@@ -564,7 +607,7 @@ fun ControlCenterOverlayHost(
                 // Navigation bar is hidden when panel is open — keep only displayCutout inset
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(horizontal = 16.dp)
-                .padding(top = 12.dp, bottom = 10.dp)
+                .padding(top = 12.dp, bottom = 14.dp)
         ) {
             // 1. Static Pre-measured Header (only GPU scaleX/scaleY/alpha animate)
             Column(
@@ -573,6 +616,7 @@ fun ControlCenterOverlayHost(
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
                         keys = "unified_header",
+                        onDragStart = ::beginPanelDrag,
                         onDragDelta = ::applyPanelDrag,
                         onDragEnd = ::settleDrag
                     )
@@ -589,7 +633,8 @@ fun ControlCenterOverlayHost(
                         style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
                         color = tokens.textPrimary,
                         modifier = Modifier.graphicsLayer {
-                            val s = 0.80f + 0.20f * expandProgress.value
+                            val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                            val s = 0.80f + 0.20f * e
                             scaleX = s
                             scaleY = s
                             transformOrigin = TransformOrigin(0f, 0.5f)
@@ -600,7 +645,8 @@ fun ControlCenterOverlayHost(
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                         color = tokens.textPrimary,
                         modifier = Modifier.graphicsLayer {
-                            alpha = ((expandProgress.value - 0.15f) / 0.65f).coerceIn(0f, 1f)
+                            val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                            alpha = ((e - 0.15f) / 0.65f).coerceIn(0f, 1f)
                         }
                     )
                 }
@@ -632,9 +678,11 @@ fun ControlCenterOverlayHost(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(0f)
                         .panelVerticalDragInterceptor(
                             enabled = gesturesEnabled && !showNotificationsInteractive,
                             keys = "stage2_open_space",
+                            onDragStart = ::beginPanelDrag,
                             onDragDelta = ::applyPanelDrag,
                             onDragEnd = ::settleDrag
                         )
@@ -644,9 +692,11 @@ fun ControlCenterOverlayHost(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .zIndex(1f)
                         .panelVerticalDragInterceptor(
                             enabled = gesturesEnabled,
                             keys = "unified_qs_stack",
+                            onDragStart = ::beginPanelDrag,
                             onDragDelta = ::applyPanelDrag,
                             onDragEnd = ::settleDrag
                         )
@@ -657,9 +707,9 @@ fun ControlCenterOverlayHost(
                             .fillMaxWidth()
                             .onSizeChanged { if (it.height > 0) brightnessSlotHeightPx = it.height.toFloat() }
                             .graphicsLayer {
-                                val p = expandProgress.value
-                                alpha = ((p - 0.10f) / 0.65f).coerceIn(0f, 1f)
-                                translationY = (1f - p) * -18f
+                                val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                                alpha = ((e - 0.10f) / 0.65f).coerceIn(0f, 1f)
+                                translationY = (1f - e) * -18f
                             }
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -678,20 +728,20 @@ fun ControlCenterOverlayHost(
                         }
                     }
 
-                    // Unified 4x4 Tile Grid: translates up into the header slot when collapsed,
+                    // Unified 4x4 Tile Grid: translates up into header slot when collapsed,
                     // clips bottom strictly in Draw phase (clipRect) — ZERO Measure/Layout passes!
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onSizeChanged { if (it.height > 0) fullGridHeightPx = it.height.toFloat() }
                             .graphicsLayer {
-                                val p = expandProgress.value
-                                translationY = -(1f - p) * brightnessSlotHeightPx
+                                val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                                translationY = -(1f - e) * brightnessSlotHeightPx
                             }
                             .drawWithContent {
-                                val p = expandProgress.value.coerceIn(0f, 1f)
+                                val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
                                 val minH = compactGridHeightPx.coerceIn(0f, size.height)
-                                val clipBottom = minH + (size.height - minH) * p
+                                val clipBottom = minH + (size.height - minH) * e
                                 clipRect(left = 0f, top = 0f, right = size.width, bottom = clipBottom) {
                                     this@drawWithContent.drawContent()
                                 }
@@ -793,15 +843,14 @@ fun ControlCenterOverlayHost(
                     }
 
                     // Pager Dots + Small Inline Edit Pencil (NO circle bg) aligned right on same row
-                    // Uses GPU alpha/translationY and scaleX instead of animateDpAsState (zero layout pass!)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp)
                             .graphicsLayer {
-                                val p = expandProgress.value
-                                alpha = ((p - 0.30f) / 0.60f).coerceIn(0f, 1f)
-                                translationY = -(1f - p) * (brightnessSlotHeightPx * 0.45f)
+                                val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                                alpha = ((e - 0.30f) / 0.60f).coerceIn(0f, 1f)
+                                translationY = -(1f - e) * (brightnessSlotHeightPx * 0.45f)
                             }
                     ) {
                         Row(
@@ -826,7 +875,7 @@ fun ControlCenterOverlayHost(
 
                         IconButton(
                             onClick = {
-                                if (isExpandedEnough) {
+                                if (panelProgress.value > 1.25f) {
                                     editMode = !editMode
                                     if (!editMode) editingTile = null
                                 }
@@ -890,8 +939,7 @@ fun ControlCenterOverlayHost(
                     }
                 }
 
-                // Stage 1 Notifications layer — anchored right under top 2 compact rows via GPU translationY,
-                // slides smoothly down & fades out on GPU as expandProgress goes 0f -> 1f!
+                // Stage 1 Notifications layer — anchored right under top 2 compact rows via GPU translationY
                 val showEmptyCard = !hasListenerAccess || notifications.isEmpty()
                 NotificationsSection(
                     notifications = notifications,
@@ -913,24 +961,29 @@ fun ControlCenterOverlayHost(
                     headerModifier = Modifier.panelVerticalDragInterceptor(
                         enabled = gesturesEnabled && showNotificationsInteractive,
                         keys = "unified_notif_header",
+                        onDragStart = ::beginPanelDrag,
                         onDragDelta = ::applyPanelDrag,
                         onDragEnd = ::settleDrag
                     ),
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(if (showNotificationsInteractive) 2f else -1f)
                         .padding(top = compactGridHeightDp + 12.dp)
                         .graphicsLayer {
-                            val p = expandProgress.value
+                            val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
                             val travel = (brightnessSlotHeightPx + (fullGridHeightPx - compactGridHeightPx) + gridTopGapPx)
                                 .coerceAtLeast(180f)
-                            translationY = p * travel * 0.45f
-                            alpha = (1f - p * 1.9f).coerceIn(0f, 1f)
+                            val computedAlpha = (1f - e * 1.9f).coerceIn(0f, 1f)
+                            alpha = computedAlpha
+                            // Park completely offscreen once invisible so it never steals touches in Stage 2
+                            translationY = if (computedAlpha <= 0.01f) containerHeightPx else e * travel * 0.45f
                         }
                         .then(
                             if (showEmptyCard && showNotificationsInteractive) {
                                 Modifier.panelVerticalDragInterceptor(
                                     enabled = gesturesEnabled,
                                     keys = "unified_empty_notifs",
+                                    onDragStart = ::beginPanelDrag,
                                     onDragDelta = ::applyPanelDrag,
                                     onDragEnd = ::settleDrag
                                 )
@@ -966,19 +1019,19 @@ fun ControlCenterOverlayHost(
                 }
             }
 
-            // 3. Bottom Footer: ONLY Settings (neutral -> opens Android System Settings) & Power (dynamic accent)
-            // Always pre-measured; GPU alpha + translationY only!
+            // 3. Clean Android 16 Pixel Footer: ONLY Settings (neutral) & Power (dynamic accent) — NO drag pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        val p = expandProgress.value
-                        alpha = ((p - 0.35f) / 0.55f).coerceIn(0f, 1f)
-                        translationY = (1f - p) * 20f
+                        val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                        alpha = ((e - 0.35f) / 0.55f).coerceIn(0f, 1f)
+                        translationY = (1f - e) * 20f
                     }
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
                         keys = "unified_footer",
+                        onDragStart = ::beginPanelDrag,
                         onDragDelta = ::applyPanelDrag,
                         onDragEnd = ::settleDrag
                     )
@@ -1008,43 +1061,6 @@ fun ControlCenterOverlayHost(
                         testTag = "footer_power_button"
                     )
                 }
-            }
-
-            // 4. Discreet bottom pill handle (matches Pixel Android 16 screenshot)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(26.dp)
-                    .testTag("bottom_drag_handle")
-                    .panelVerticalDragInterceptor(
-                        enabled = gesturesEnabled,
-                        keys = "unified_bottom_handle",
-                        onDragDelta = ::applyPanelDrag,
-                        onDragEnd = ::settleDrag
-                    )
-                    .clickable(
-                        interactionSource = null,
-                        indication = ripple(bounded = false)
-                    ) {
-                        scope.launch {
-                            if (expandProgress.value < 0.5f) {
-                                expandProgress.animateTo(1f, settleSpec)
-                            } else {
-                                editMode = false
-                                editingTile = null
-                                expandProgress.animateTo(0f, settleSpec)
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(tokens.textPrimary.copy(alpha = 0.72f))
-                )
             }
         }
 

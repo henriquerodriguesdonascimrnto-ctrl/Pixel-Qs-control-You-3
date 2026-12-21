@@ -412,7 +412,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.2.5 Beta 3"
+                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.2.6 Beta 3"
                             AnimatedVisibility(
                                 visible = showSplash,
                                 enter = fadeIn(snap()),

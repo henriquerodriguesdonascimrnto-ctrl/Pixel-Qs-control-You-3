@@ -71,7 +71,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -132,11 +131,6 @@ fun SettingsScreen(
         ThemeMode.DARK -> true
     }
     val detectedLang = remember { LocaleHelper.detectedSystemLanguageLabel() }
-
-    // Soft M3 Expressive gradient reserved EXCLUSIVELY for the new v3.1 Beta 2 Dimensions/Height card
-    val dimensionsHighlightBrush = Brush.linearGradient(
-        colors = listOf(tokens.surfaceCard, tokens.secondaryContainer)
-    )
 
     Box(
         modifier = modifier
@@ -638,12 +632,11 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Dimensions / Height customization (Tiles & Brightness Bar)
+            // Dimensions / Height customization (Tiles & Brightness Bar — clean solid M3 surface)
             DimensionsCustomizationCard(
                 tileHeightDp = prefs.tileHeightDp,
                 brightnessHeightDp = prefs.brightnessHeightDp,
                 panelOpacity = prefs.panelOpacity,
-                highlightBrush = dimensionsHighlightBrush,
                 onChangeTileHeight = onChangeTileHeight,
                 onChangeBrightnessHeight = onChangeBrightnessHeight,
                 onResetDimensions = onResetDimensions
@@ -729,25 +722,26 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Discreet version footer showing exact package version ("Versão v3.2.5 Beta 3")
+            // Discreet version footer showing exact package version + NOVO badge
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(tokens.surfaceCard)
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val cleanVersion = stringResource(R.string.splash_version).removePrefix("v")
                     Text(
-                        text = stringResource(
-                            R.string.settings_version_fmt,
-                            stringResource(R.string.splash_version)
-                        ),
+                        text = "${stringResource(R.string.settings_version_fmt, cleanVersion)} •",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = tokens.textSecondary
                     )
+                    NewFeatureBadge()
                 }
             }
 
@@ -807,6 +801,25 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun NewFeatureBadge(modifier: Modifier = Modifier) {
+    val tokens = PixelQsThemeTokens.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(tokens.accentPrimary)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = stringResource(R.string.badge_new),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            color = tokens.onAccentPrimary,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun OpacityControlCard(
     panelOpacity: Float,
     onChangePanelOpacity: (Float) -> Unit,
@@ -854,6 +867,8 @@ private fun OpacityControlCard(
                 color = tokens.textPrimary,
                 modifier = Modifier.weight(1f)
             )
+            NewFeatureBadge()
+            Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
@@ -944,11 +959,20 @@ private fun AnimationSpeedCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_anim_speed_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.textPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_anim_speed_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    NewFeatureBadge()
+                }
                 Text(
                     text = stringResource(R.string.settings_anim_speed_desc),
                     style = MaterialTheme.typography.bodySmall,
@@ -996,7 +1020,6 @@ private fun DimensionsCustomizationCard(
     tileHeightDp: Int,
     brightnessHeightDp: Int,
     panelOpacity: Float,
-    highlightBrush: Brush,
     onChangeTileHeight: (Int) -> Unit,
     onChangeBrightnessHeight: (Int) -> Unit,
     onResetDimensions: () -> Unit
@@ -1021,7 +1044,7 @@ private fun DimensionsCustomizationCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
-            .background(highlightBrush)
+            .background(tokens.surfaceCard)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1324,11 +1347,20 @@ private fun BackupRestoreCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_backup_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.textPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_backup_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    NewFeatureBadge()
+                }
                 Text(
                     text = stringResource(R.string.settings_backup_desc),
                     style = MaterialTheme.typography.bodySmall,
