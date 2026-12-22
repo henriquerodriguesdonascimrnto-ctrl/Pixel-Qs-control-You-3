@@ -635,13 +635,13 @@ fun ControlCenterOverlayHost(
                 .fillMaxSize()
                 // Navigation bar is hidden when panel is open — keep only displayCutout inset
                 .windowInsetsPadding(WindowInsets.displayCutout)
-                .padding(horizontal = 16.dp)
-                .padding(top = 12.dp, bottom = 14.dp)
+                .padding(top = 12.dp)
         ) {
             // 1. Static Pre-measured Header (only GPU scaleX/scaleY/alpha animate)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
                         keys = "unified_header",
@@ -721,6 +721,7 @@ fun ControlCenterOverlayHost(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .zIndex(1f)
                         .panelVerticalDragInterceptor(
                             enabled = gesturesEnabled,
@@ -1101,74 +1102,79 @@ fun ControlCenterOverlayHost(
                         )
                 )
             }
+        }
 
-            // Transient Feedback Banner (fade only)
-            AnimatedVisibility(
-                visible = showFeedbackMessage != null,
-                enter = fadeIn(tween(fadeDurationMs)),
-                exit = fadeOut(tween(fadeDurationMs))
-            ) {
-                showFeedbackMessage?.let { msg ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(tokens.surfaceCardElevated)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = tokens.textPrimary
-                        )
-                    }
+        // Transient Feedback Banner (fade only, sits above footer cleanly)
+        AnimatedVisibility(
+            visible = showFeedbackMessage != null,
+            enter = fadeIn(tween(fadeDurationMs)),
+            exit = fadeOut(tween(fadeDurationMs)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 72.dp)
+        ) {
+            showFeedbackMessage?.let { msg ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(tokens.surfaceCardElevated)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tokens.textPrimary
+                    )
                 }
             }
+        }
 
-            // 3. Clean Android 16 Pixel Footer: ONLY Settings (neutral) & Power (dynamic accent) — NO drag pill
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
-                        alpha = ((e - 0.35f) / 0.55f).coerceIn(0f, 1f)
-                        translationY = (1f - e) * 20f
-                    }
-                    .panelVerticalDragInterceptor(
-                        enabled = gesturesEnabled,
-                        keys = "unified_footer",
-                        onDragStart = ::beginPanelDrag,
-                        onDragDelta = ::applyPanelDrag,
-                        onDragEnd = ::settleDrag
-                    )
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FooterActionCircle(
-                        icon = Icons.Rounded.Settings,
-                        contentDescription = stringResource(R.string.cd_settings),
-                        containerColor = tokens.surfaceCardElevated,
-                        contentColor = tokens.textPrimary,
-                        onClick = { if (isExpandedEnough) onOpenSettings() },
-                        testTag = "footer_settings_button"
-                    )
-                    FooterActionCircle(
-                        icon = Icons.Rounded.PowerSettingsNew,
-                        contentDescription = stringResource(R.string.cd_power_menu),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = {
-                            if (isExpandedEnough && !controller.triggerPowerDialog()) {
-                                showPowerCard = true
-                            }
-                        },
-                        testTag = "footer_power_button"
-                    )
+        // 3. Clean Android 16 Pixel Footer: ONLY Settings (neutral) & Power (dynamic accent)
+        // Overlaid at bottom-end so Stage 1 notifications sheet reaches the very bottom edge seamlessly.
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                    val computedAlpha = ((e - 0.35f) / 0.55f).coerceIn(0f, 1f)
+                    alpha = computedAlpha
+                    translationY = if (computedAlpha <= 0.01f) containerHeightPx else (1f - e) * 20f
                 }
+                .panelVerticalDragInterceptor(
+                    enabled = gesturesEnabled && isExpandedEnough,
+                    keys = "unified_footer",
+                    onDragStart = ::beginPanelDrag,
+                    onDragDelta = ::applyPanelDrag,
+                    onDragEnd = ::settleDrag
+                )
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FooterActionCircle(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = stringResource(R.string.cd_settings),
+                    containerColor = tokens.surfaceCardElevated,
+                    contentColor = tokens.textPrimary,
+                    onClick = { if (isExpandedEnough) onOpenSettings() },
+                    testTag = "footer_settings_button"
+                )
+                FooterActionCircle(
+                    icon = Icons.Rounded.PowerSettingsNew,
+                    contentDescription = stringResource(R.string.cd_power_menu),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = {
+                        if (isExpandedEnough && !controller.triggerPowerDialog()) {
+                            showPowerCard = true
+                        }
+                    },
+                    testTag = "footer_power_button"
+                )
             }
         }
 

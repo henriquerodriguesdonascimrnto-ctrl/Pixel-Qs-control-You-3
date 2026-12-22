@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -108,13 +107,17 @@ fun NotificationsSection(
     val tokens = PixelQsThemeTokens.current
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Dynamic Media Player sits directly above notifications when real media is active or paused
+        // Dynamic Media Player sits directly above notifications (aligned with 16dp tile margins)
         AnimatedVisibility(
             visible = mediaState.isActive,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(160))
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
                 SwipeableMediaPlayerCard(
                     media = mediaState,
                     onPlayPause = onMediaPlayPause,
@@ -129,17 +132,17 @@ fun NotificationsSection(
             }
         }
 
-        // NO top "Notifications (X)" header — clean Pixel Android 16 QPR1 curved-arch frosted sheet
-        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        // Edge-to-edge borderless Android 16 QPR1 notifications sheet (rounded top corners only)
+        val sheetShape = RoundedCornerShape(
+            topStart = 28.dp,
+            topEnd = 28.dp,
+            bottomStart = 0.dp,
+            bottomEnd = 0.dp
+        )
         val sheetFill = if (tokens.isDark) {
-            Color(0xFF141418).copy(alpha = 0.42f)
+            Color.White.copy(alpha = 0.06f)
         } else {
-            Color.White.copy(alpha = 0.45f)
-        }
-        val sheetBorderColor = if (tokens.isDark) {
-            Color.White.copy(alpha = 0.09f)
-        } else {
-            Color.White.copy(alpha = 0.58f)
+            Color.White.copy(alpha = 0.16f)
         }
 
         Box(
@@ -148,12 +151,7 @@ fun NotificationsSection(
                 .weight(1f, fill = true)
                 .clip(sheetShape)
                 .background(sheetFill)
-                .border(
-                    width = 1.dp,
-                    color = sheetBorderColor,
-                    shape = sheetShape
-                )
-                .padding(horizontal = 10.dp, vertical = 12.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 0.dp)
                 .testTag("notifications_arch_sheet")
         ) {
             when {
@@ -205,7 +203,7 @@ fun NotificationsSection(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 6.dp, bottom = 10.dp),
+                                    .padding(top = 6.dp, bottom = 24.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
