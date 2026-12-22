@@ -68,7 +68,7 @@ fun ExpressiveBrightnessSlider(
     val thumbWidth = 4.dp
     val thumbGap = 3.5.dp
     val thumbHeight = (safeHeight + 14).dp
-    val outerCorner = (safeHeight * 0.48f).dp
+    val outerCorner = 12.dp
     val innerCorner = 4.dp
     val iconSize = (safeHeight * 0.48f).coerceIn(16f, 23f).dp
     val iconStartPad = (safeHeight * 0.28f).coerceIn(10f, 14f).dp

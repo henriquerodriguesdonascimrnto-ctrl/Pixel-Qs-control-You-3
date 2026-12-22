@@ -57,6 +57,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshAll()
+        viewModelScope.launch {
+            WallpaperBlurHelper.refreshFromSystemWallpaper(appContext, force = false)
+        }
         if (prefs.state.value.dynamicWallpaperEnabled) {
             extractWallpaperColors(showToast = false)
         }

@@ -1,13 +1,17 @@
 package com.example.data
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.app.WallpaperManager
 import android.net.Uri
+import android.os.Build
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
@@ -15,19 +19,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * High-speed static downscaled StackBlur helper for frosted glass Control Center backdrop.
- * Blurs once on Dispatchers.IO at tiny resolution (~72px wide) so 60 FPS gestures on devices
- * like LG K40s (Android 10) pay ZERO runtime GPU blur shader cost.
+ * High-speed static downscaled StackBlur helper for real frosted-glass Control Center backdrop.
+ * Blurs once on Dispatchers.IO at low resolution (~96px wide, two-pass Gaussian-like StackBlur)
+ * so 60 FPS gestures on devices like LG K40s (Android 10) pay ZERO runtime GPU shader cost.
+ *
+ * Source priority:
+ * 1. User-picked wallpaper image persisted in internal cache (always readable, zero permissions)
+ * 2. System WallpaperManager (drawable -> fastDrawable -> peekDrawable -> getWallpaperFile)
+ * 3. Smooth multi-stop frosted mesh generated from WallpaperManager.getWallpaperColors(FLAG_SYSTEM)
  */
 object WallpaperBlurHelper {
 
-    private const val BLUR_TARGET_WIDTH = 72
-    private const val BLUR_RADIUS = 10
+    private const val BLUR_TARGET_WIDTH = 96
+    private const val BLUR_PASS_ONE_RADIUS = 14
+    private const val BLUR_PASS_TWO_RADIUS = 10
+    private const val CACHED_PICKED_FILE = "cached_picked_wallpaper_blur.png"
+    private const val CACHED_SYSTEM_FILE = "cached_system_wallpaper_blur.png"
 
     private val _blurredBackdrop = MutableStateFlow<ImageBitmap?>(null)
     val blurredBackdrop: StateFlow<ImageBitmap?> = _blurredBackdrop.asStateFlow()
@@ -35,17 +48,59 @@ object WallpaperBlurHelper {
     @Volatile
     private var lastLoadedMillis: Long = 0L
 
+    @Volatile
+    private var lastSourceWasUserPick: Boolean = false
+
     suspend fun refreshFromSystemWallpaper(context: Context, force: Boolean = false) {
+        val appCtx = context.applicationContext
         val now = System.currentTimeMillis()
         if (!force && _blurredBackdrop.value != null && now - lastLoadedMillis < 60_000L) return
 
         withContext(Dispatchers.IO) {
-            runCatching {
-                val wm = WallpaperManager.getInstance(context.applicationContext)
-                val drawable = wm.drawable ?: return@runCatching
-                val small = drawableToDownscaledBitmap(drawable, BLUR_TARGET_WIDTH)
-                val blurred = fastStackBlur(small, BLUR_RADIUS)
-                if (blurred !== small) small.recycle()
+            // 1. Immediately hydrate memory from cached file on first cold start for zero flicker
+            if (_blurredBackdrop.value == null) {
+                loadCachedBitmap(appCtx, CACHED_PICKED_FILE)?.let { cached ->
+                    _blurredBackdrop.value = cached.asImageBitmap()
+                    lastSourceWasUserPick = true
+                    lastLoadedMillis = now
+                    if (!force) return@withContext
+                } ?: loadCachedBitmap(appCtx, CACHED_SYSTEM_FILE)?.let { cached ->
+                    _blurredBackdrop.value = cached.asImageBitmap()
+                    lastLoadedMillis = now
+                }
+            }
+
+            // If user explicitly picked a wallpaper image and caller isn't forcing a system reload, keep it
+            if (!force && lastSourceWasUserPick && _blurredBackdrop.value != null) {
+                return@withContext
+            }
+
+            // 2. Attempt real system wallpaper pixel capture via safe fallbacks
+            val captured = tryReadSystemWallpaperBitmap(appCtx)
+            if (captured != null) {
+                val blurred = doubleStackBlur(captured)
+                if (blurred !== captured) captured.recycle()
+                saveCachedBitmap(appCtx, blurred, CACHED_SYSTEM_FILE)
+                _blurredBackdrop.value = blurred.asImageBitmap()
+                lastSourceWasUserPick = false
+                lastLoadedMillis = System.currentTimeMillis()
+                return@withContext
+            }
+
+            // 3. If OS blocked system wallpaper read, prefer persisted picked image if present
+            loadCachedBitmap(appCtx, CACHED_PICKED_FILE)?.let { cached ->
+                _blurredBackdrop.value = cached.asImageBitmap()
+                lastSourceWasUserPick = true
+                lastLoadedMillis = System.currentTimeMillis()
+                return@withContext
+            }
+
+            // 4. Final fallback: generate a smooth frosted gradient mesh from live wallpaper colors
+            val mesh = buildColorMeshFromSystemWallpaper(appCtx)
+            if (mesh != null) {
+                val blurred = doubleStackBlur(mesh)
+                if (blurred !== mesh) mesh.recycle()
+                saveCachedBitmap(appCtx, blurred, CACHED_SYSTEM_FILE)
                 _blurredBackdrop.value = blurred.asImageBitmap()
                 lastLoadedMillis = System.currentTimeMillis()
             }
@@ -53,10 +108,11 @@ object WallpaperBlurHelper {
     }
 
     suspend fun refreshFromUri(context: Context, uri: Uri) {
+        val appCtx = context.applicationContext
         withContext(Dispatchers.IO) {
             runCatching {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use {
+                appCtx.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it, null, opts)
                 }
                 var inSample = 1
@@ -66,27 +122,124 @@ object WallpaperBlurHelper {
                     inSample *= 2
                 }
                 val decodeOpts = BitmapFactory.Options().apply { inSampleSize = inSample }
-                val raw = context.contentResolver.openInputStream(uri)?.use {
+                val raw = appCtx.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it, null, decodeOpts)
                 } ?: return@runCatching
 
-                val aspect = (raw.height.toFloat() / raw.width.coerceAtLeast(1)).coerceIn(0.6f, 2.4f)
-                val targetH = (BLUR_TARGET_WIDTH * aspect).toInt().coerceIn(48, 160)
+                val aspect = (raw.height.toFloat() / raw.width.coerceAtLeast(1)).coerceIn(0.8f, 2.3f)
+                val targetH = (BLUR_TARGET_WIDTH * aspect).toInt().coerceIn(96, 220)
                 val small = Bitmap.createScaledBitmap(raw, BLUR_TARGET_WIDTH, targetH, true)
                 if (small !== raw) raw.recycle()
-                val blurred = fastStackBlur(small, BLUR_RADIUS)
+                val blurred = doubleStackBlur(small)
                 if (blurred !== small) small.recycle()
+                saveCachedBitmap(appCtx, blurred, CACHED_PICKED_FILE)
                 _blurredBackdrop.value = blurred.asImageBitmap()
+                lastSourceWasUserPick = true
                 lastLoadedMillis = System.currentTimeMillis()
             }
         }
+    }
+
+    private fun tryReadSystemWallpaperBitmap(context: Context): Bitmap? {
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return null
+
+        // Try direct drawable APIs (works on Android 8–12 and devices permitting read)
+        val drawable: Drawable? = runCatching { wm.drawable }.getOrNull()
+            ?: runCatching { wm.fastDrawable }.getOrNull()
+            ?: runCatching { wm.peekDrawable() }.getOrNull()
+
+        if (drawable != null) {
+            val bmp = runCatching { drawableToDownscaledBitmap(drawable, BLUR_TARGET_WIDTH) }.getOrNull()
+            if (bmp != null) return bmp
+        }
+
+        // Fallback: open ParcelFileDescriptor (API 24+) with safe sampling
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val fdBmp = runCatching {
+                wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)?.use { pfd ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
+                    var inSample = 1
+                    while (bounds.outWidth / (inSample * 2) >= BLUR_TARGET_WIDTH &&
+                        bounds.outHeight / (inSample * 2) >= BLUR_TARGET_WIDTH
+                    ) {
+                        inSample *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = inSample }
+                    val raw = BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, decodeOpts)
+                        ?: return@use null
+                    val aspect = (raw.height.toFloat() / raw.width.coerceAtLeast(1)).coerceIn(0.8f, 2.3f)
+                    val targetH = (BLUR_TARGET_WIDTH * aspect).toInt().coerceIn(96, 220)
+                    val small = Bitmap.createScaledBitmap(raw, BLUR_TARGET_WIDTH, targetH, true)
+                    if (small !== raw) raw.recycle()
+                    small
+                }
+            }.getOrNull()
+            if (fdBmp != null) return fdBmp
+        }
+        return null
+    }
+
+    private fun buildColorMeshFromSystemWallpaper(context: Context): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
+        return runCatching {
+            val wm = WallpaperManager.getInstance(context)
+            val colors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) ?: return@runCatching null
+            val c1 = colors.primaryColor.toArgb()
+            val c2 = colors.secondaryColor?.toArgb() ?: c1
+            val c3 = colors.tertiaryColor?.toArgb() ?: c2
+
+            val w = BLUR_TARGET_WIDTH
+            val h = 192
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(c1, c2, c3, c1),
+                floatArrayOf(0f, 0.36f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+            // Add soft radial highlights so it feels organic like real wallpaper light
+            paint.shader = null
+            paint.color = (c2 and 0x00FFFFFF) or (0x99 shl 24)
+            canvas.drawCircle(w * 0.22f, h * 0.28f, w * 0.55f, paint)
+            paint.color = (c3 and 0x00FFFFFF) or (0x88 shl 24)
+            canvas.drawCircle(w * 0.80f, h * 0.72f, w * 0.62f, paint)
+            bmp
+        }.getOrNull()
+    }
+
+    private fun saveCachedBitmap(context: Context, bitmap: Bitmap, filename: String) {
+        runCatching {
+            val file = File(context.filesDir, filename)
+            file.outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+            }
+        }
+    }
+
+    private fun loadCachedBitmap(context: Context, filename: String): Bitmap? {
+        return runCatching {
+            val file = File(context.filesDir, filename)
+            if (!file.exists()) return@runCatching null
+            BitmapFactory.decodeFile(file.absolutePath)
+        }.getOrNull()
+    }
+
+    private fun doubleStackBlur(src: Bitmap): Bitmap {
+        val pass1 = fastStackBlur(src, BLUR_PASS_ONE_RADIUS)
+        val pass2 = fastStackBlur(pass1, BLUR_PASS_TWO_RADIUS)
+        if (pass1 !== src && pass1 !== pass2) pass1.recycle()
+        return pass2
     }
 
     private fun drawableToDownscaledBitmap(drawable: Drawable, targetWidth: Int): Bitmap {
         val intrinsicW = drawable.intrinsicWidth.takeIf { it > 0 } ?: 9
         val intrinsicH = drawable.intrinsicHeight.takeIf { it > 0 } ?: 16
         val aspect = (intrinsicH.toFloat() / intrinsicW.toFloat()).coerceIn(0.8f, 2.3f)
-        val targetH = (targetWidth * aspect).toInt().coerceIn(64, 160)
+        val targetH = (targetWidth * aspect).toInt().coerceIn(96, 220)
         if (drawable is BitmapDrawable && drawable.bitmap != null && !drawable.bitmap.isRecycled) {
             return Bitmap.createScaledBitmap(drawable.bitmap, targetWidth, targetH, true)
         }

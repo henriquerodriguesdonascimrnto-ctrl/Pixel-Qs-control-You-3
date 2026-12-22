@@ -608,6 +608,7 @@ fun ControlCenterOverlayHost(
             }
     ) {
         // 1. Pre-blurred low-res wallpaper bitmap (0% GPU shader cost during 60 FPS gestures!)
+        val hasBlurBackdrop = blurredBackdrop != null
         blurredBackdrop?.let { bmp ->
             Image(
                 bitmap = bmp,
@@ -616,11 +617,18 @@ fun ControlCenterOverlayHost(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        // 2. Dynamic Material You translucent glass tint controlled by user Opacity slider (default 88%)
+        // 2. Dynamic Material You frosted glass tint synced to Opacity slider (default 88%)
+        // When the real blurred wallpaper is ready, keep tint translucent enough so the frosted
+        // blur reads clearly at 88% while 100% still becomes completely solid.
+        val glassTintAlpha = when {
+            safeOpacity >= 0.99f -> 1f
+            hasBlurBackdrop -> (safeOpacity * 0.64f).coerceIn(0.28f, 0.88f)
+            else -> safeOpacity
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(panelSurfaceColor)
+                .background(tokens.panelBackground.copy(alpha = glassTintAlpha))
         )
         Column(
             modifier = Modifier
@@ -958,6 +966,46 @@ fun ControlCenterOverlayHost(
                             modifier = Modifier.padding(top = 6.dp)
                         )
                     }
+
+                    // Stage 2 Dynamic Media Player (directly below full tiles grid & edit pencil, above footer)
+                    if (mediaState.isActive && !editMode) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                                .graphicsLayer {
+                                    val e = (panelProgress.value - STAGE_ONE).coerceIn(0f, 1f)
+                                    val computedAlpha = ((e - 0.35f) / 0.55f).coerceIn(0f, 1f)
+                                    alpha = computedAlpha
+                                    translationY = if (computedAlpha <= 0.01f) containerHeightPx else (1f - e) * 28f
+                                }
+                        ) {
+                            SwipeableMediaPlayerCard(
+                                media = mediaState,
+                                onPlayPause = { if (isExpandedEnough) PixelNotificationListener.toggleMediaPlayPause() },
+                                onPrevious = { if (isExpandedEnough) PixelNotificationListener.skipMediaPrevious() },
+                                onNext = { if (isExpandedEnough) PixelNotificationListener.skipMediaNext() },
+                                onSeekTo = { pos -> if (isExpandedEnough) PixelNotificationListener.seekMediaTo(pos) },
+                                onOpenOutput = {
+                                    if (isExpandedEnough) {
+                                        onClose()
+                                        PixelNotificationListener.openAudioOutputSettings(context)
+                                    }
+                                },
+                                onOpenApp = {
+                                    if (isExpandedEnough) {
+                                        onClose()
+                                        PixelNotificationListener.openMediaApp(context)
+                                    }
+                                },
+                                onDismiss = {
+                                    if (isExpandedEnough) {
+                                        PixelNotificationListener.dismissCurrentMedia()
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
 
                 // Stage 1 Media Player + Notifications layer — anchored under compact top rows
@@ -1014,6 +1062,9 @@ fun ControlCenterOverlayHost(
                     onMediaOpenApp = {
                         onClose()
                         PixelNotificationListener.openMediaApp(context)
+                    },
+                    onMediaDismiss = {
+                        PixelNotificationListener.dismissCurrentMedia()
                     },
                     headerModifier = Modifier.panelVerticalDragInterceptor(
                         enabled = gesturesEnabled && showNotificationsInteractive,

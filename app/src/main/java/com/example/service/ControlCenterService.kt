@@ -118,6 +118,9 @@ class ControlCenterService : Service() {
         setupTopGestureHandle()
         preloadPanelView()
         observePreferences()
+        serviceScope.launch {
+            WallpaperBlurHelper.refreshFromSystemWallpaper(this@ControlCenterService, force = false)
+        }
         _isRunning.value = true
     }
 

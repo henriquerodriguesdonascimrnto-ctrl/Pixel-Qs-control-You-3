@@ -34,13 +34,18 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -70,12 +76,73 @@ import com.example.data.MediaPlaybackState
 import com.example.ui.theme.PixelQsThemeTokens
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Android 16 QPR1 Dynamic Media Player Card shown in Stage 1 only when media is active or paused.
- * Uses softly darkened album art backdrop, Palette-extracted accent color, and animated wavy
- * "squiggly" progress bar with a taller vertical thumb pill for smooth seeking.
+ * Swipe-to-dismiss wrapper around [DynamicMediaPlayerCard]: allows swiping left or right
+ * to smoothly dismiss the active media card (reappearing only when a new track starts).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwipeableMediaPlayerCard(
+    media: MediaPlaybackState,
+    onPlayPause: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onOpenOutput: () -> Unit,
+    onOpenApp: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val mediaKey = "${media.packageName}|${media.title}|${media.artist}"
+    key(mediaKey) {
+        val dismissState = rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value == SwipeToDismissBoxValue.StartToEnd ||
+                    value == SwipeToDismissBoxValue.EndToStart
+                ) {
+                    onDismiss()
+                    true
+                } else {
+                    false
+                }
+            }
+        )
+
+        SwipeToDismissBox(
+            state = dismissState,
+            enableDismissFromStartToEnd = true,
+            enableDismissFromEndToStart = true,
+            modifier = modifier.fillMaxWidth(),
+            backgroundContent = {
+                Box(modifier = Modifier.background(Color.Transparent))
+            }
+        ) {
+            val offsetFade = runCatching {
+                val dx = dismissState.requireOffset()
+                (1f - (abs(dx) / 480f)).coerceIn(0.16f, 1f)
+            }.getOrDefault(1f)
+
+            DynamicMediaPlayerCard(
+                media = media,
+                onPlayPause = onPlayPause,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onSeekTo = onSeekTo,
+                onOpenOutput = onOpenOutput,
+                onOpenApp = onOpenApp,
+                modifier = Modifier.graphicsLayer { alpha = offsetFade }
+            )
+        }
+    }
+}
+
+/**
+ * Android 16 QPR1 Dynamic Media Player Card shown in Stage 1 and Stage 2 only when real media
+ * is active or recently paused. Uses softly darkened album art backdrop, Palette-extracted accent
+ * color, and animated wavy "squiggly" progress bar with a taller vertical thumb pill for seeking.
  */
 @Composable
 fun DynamicMediaPlayerCard(

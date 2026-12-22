@@ -142,12 +142,65 @@ class PixelNotificationListener : NotificationListenerService() {
         }
     }
 
+    private fun isRealMediaController(ctrl: MediaController): Boolean {
+        val pkg = ctrl.packageName.orEmpty().lowercase()
+        if (pkg.isBlank() || pkg == packageName.lowercase()) return false
+        if (IGNORED_MEDIA_PACKAGES.contains(pkg)) return false
+
+        val pb = ctrl.playbackState ?: return false
+        val stateCode = pb.state
+        val isActive = stateCode == PlaybackState.STATE_PLAYING ||
+            stateCode == PlaybackState.STATE_BUFFERING ||
+            stateCode == PlaybackState.STATE_PAUSED
+        if (!isActive) return false
+
+        val meta = ctrl.metadata
+        val rawTitle = (meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))
+            ?.trim()
+            .orEmpty()
+        val rawArtist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))
+            ?.trim()
+            .orEmpty()
+        val duration = (meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
+        val hasArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) != null ||
+            meta?.getBitmap(MediaMetadata.METADATA_KEY_ART) != null ||
+            meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) != null
+
+        val lowerTitle = rawTitle.lowercase()
+        val titleLooksUnknown = rawTitle.isBlank() ||
+            lowerTitle == "<unknown>" ||
+            lowerTitle == "unknown" ||
+            lowerTitle == "desconhecido" ||
+            lowerTitle == "desconocido" ||
+            lowerTitle == "null"
+
+        // Reject bogus / short system sound sessions with no real title/metadata
+        if (titleLooksUnknown && rawArtist.isBlank() && !hasArt && duration < 5_000L) {
+            return false
+        }
+
+        // Reject paused sessions that are stale (> 25 min old) or have zero duration and no title
+        if (stateCode == PlaybackState.STATE_PAUSED) {
+            val ageMs = SystemClock.elapsedRealtime() - pb.lastPositionUpdateTime
+            if (pb.lastPositionUpdateTime > 0L && ageMs > STALE_PAUSED_THRESHOLD_MS) {
+                return false
+            }
+            if (titleLooksUnknown && duration == 0L) {
+                return false
+            }
+        }
+        return true
+    }
+
     private fun bindBestMediaController(controllers: List<MediaController>?) {
-        val list = controllers.orEmpty()
-        val chosen = list.firstOrNull { ctrl ->
+        val valid = controllers.orEmpty().filter { isRealMediaController(it) }
+        val chosen = valid.firstOrNull { ctrl ->
             val st = ctrl.playbackState?.state
             st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
-        } ?: list.firstOrNull { ctrl ->
+        } ?: valid.firstOrNull { ctrl ->
             val st = ctrl.playbackState?.state
             st == PlaybackState.STATE_PAUSED
         }
@@ -161,20 +214,12 @@ class PixelNotificationListener : NotificationListenerService() {
     }
 
     private fun publishMediaState(controller: MediaController?) {
-        if (controller == null) {
+        if (controller == null || !isRealMediaController(controller)) {
             _mediaState.value = MediaPlaybackState(isActive = false)
             return
         }
         val pbState = controller.playbackState
         val stateCode = pbState?.state ?: PlaybackState.STATE_NONE
-        val isActive = stateCode == PlaybackState.STATE_PLAYING ||
-            stateCode == PlaybackState.STATE_PAUSED ||
-            stateCode == PlaybackState.STATE_BUFFERING
-        if (!isActive) {
-            _mediaState.value = MediaPlaybackState(isActive = false)
-            return
-        }
-
         val isPlaying = stateCode == PlaybackState.STATE_PLAYING ||
             stateCode == PlaybackState.STATE_BUFFERING
         val meta = controller.metadata
@@ -187,20 +232,47 @@ class PixelNotificationListener : NotificationListenerService() {
                 }.getOrDefault(pkg)
             }
         }
-        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: appName
-        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        val rawTitle = (meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))
+            ?.trim()
+            .orEmpty()
+        val cleanTitle = if (rawTitle.isBlank() ||
+            rawTitle.equals("<unknown>", ignoreCase = true) ||
+            rawTitle.equals("unknown", ignoreCase = true)
+        ) {
+            appName
+        } else {
+            rawTitle
+        }
+        val rawArtist = (meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            ?: ""
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))
+            ?.trim()
+            .orEmpty()
+        val cleanArtist = if (rawArtist.equals("<unknown>", ignoreCase = true) ||
+            rawArtist.equals("unknown", ignoreCase = true)
+        ) {
+            ""
+        } else {
+            rawArtist
+        }
         val duration = (meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
         val position = (pbState?.position ?: 0L).coerceAtLeast(0L)
         val rawArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
-        val artKey = "${pkg}|${title}|${rawArt?.generationId ?: 0}"
+        val sessionKey = "${pkg}|${cleanTitle}|${cleanArtist}"
+        // Re-show automatically if a brand new track/session starts playing
+        val dismissedKey = _dismissedMediaKey.value
+        if (dismissedKey != null && dismissedKey == sessionKey) {
+            _mediaState.value = MediaPlaybackState(isActive = false)
+            return
+        } else if (dismissedKey != null && isPlaying && dismissedKey != sessionKey) {
+            _dismissedMediaKey.value = null
+        }
+
+        val artKey = "${pkg}|${cleanTitle}|${rawArt?.generationId ?: 0}"
         val smallArt = rawArt?.let { src ->
             runCatching {
                 val maxDim = 256
@@ -222,8 +294,8 @@ class PixelNotificationListener : NotificationListenerService() {
         _mediaState.value = MediaPlaybackState(
             isActive = true,
             isPlaying = isPlaying,
-            title = title,
-            artist = artist,
+            title = cleanTitle,
+            artist = cleanArtist,
             appName = appName,
             packageName = pkg,
             albumArt = smallArt,
@@ -400,6 +472,18 @@ class PixelNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        private val IGNORED_MEDIA_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.phone",
+            "com.android.server.telecom",
+            "com.android.providers.media",
+            "com.google.android.providers.media.module",
+            "com.android.incallui",
+            "com.android.dialer"
+        )
+        private const val STALE_PAUSED_THRESHOLD_MS = 25L * 60L * 1000L
+
         @Volatile
         var instance: PixelNotificationListener? = null
             private set
@@ -409,6 +493,16 @@ class PixelNotificationListener : NotificationListenerService() {
 
         private val _mediaState = MutableStateFlow(MediaPlaybackState(isActive = false))
         val mediaState: StateFlow<MediaPlaybackState> = _mediaState.asStateFlow()
+
+        private val _dismissedMediaKey = MutableStateFlow<String?>(null)
+
+        fun dismissCurrentMedia() {
+            val current = _mediaState.value
+            if (current.isActive) {
+                _dismissedMediaKey.value = "${current.packageName}|${current.title}|${current.artist}"
+            }
+            _mediaState.value = MediaPlaybackState(isActive = false)
+        }
 
         fun toggleMediaPlayPause() {
             val ctrl = instance?.activeMediaController ?: return

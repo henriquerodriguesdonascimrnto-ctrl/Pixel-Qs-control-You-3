@@ -99,27 +99,29 @@ fun NotificationsSection(
     onMediaSeekTo: (Long) -> Unit = {},
     onMediaOpenOutput: () -> Unit = {},
     onMediaOpenApp: () -> Unit = {},
+    onMediaDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
     headerModifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Dynamic Media Player sits directly above notifications when active or paused
+        // Dynamic Media Player sits directly above notifications when real media is active or paused
         AnimatedVisibility(
             visible = mediaState.isActive,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(160))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                DynamicMediaPlayerCard(
+                SwipeableMediaPlayerCard(
                     media = mediaState,
                     onPlayPause = onMediaPlayPause,
                     onPrevious = onMediaPrevious,
                     onNext = onMediaNext,
                     onSeekTo = onMediaSeekTo,
                     onOpenOutput = onMediaOpenOutput,
-                    onOpenApp = onMediaOpenApp
+                    onOpenApp = onMediaOpenApp,
+                    onDismiss = onMediaDismiss
                 )
                 Spacer(modifier = Modifier.height(10.dp))
             }

@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -144,42 +147,21 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 12.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            // Top Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(tokens.surfaceCard),
-                    contentAlignment = Alignment.Center
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("settings_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.settings_back_cd),
-                            tint = tokens.textPrimary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = tokens.textPrimary
-                )
-            }
+            // Top Header (clean title — navigation handled by bottom Floating Toolbar)
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                color = tokens.textPrimary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Dynamic Wallpaper switch card
             Column(
@@ -767,7 +749,11 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(104.dp))
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(104.dp)
+            )
         }
     }
 
@@ -1060,7 +1046,7 @@ private fun DimensionsCustomizationCard(
         safeBrightH == AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP
 
     val tileCorner = (safeTileH * 0.34f).coerceIn(16f, 26f).dp
-    val brightnessOuterCorner = (safeBrightH * 0.33f).dp
+    val brightnessOuterCorner = 12.dp
 
     Column(
         modifier = Modifier
@@ -1269,8 +1255,8 @@ private fun DimensionsCustomizationCard(
                                 RoundedCornerShape(
                                     topStart = brightnessOuterCorner,
                                     bottomStart = brightnessOuterCorner,
-                                    topEnd = 5.dp,
-                                    bottomEnd = 5.dp
+                                    topEnd = 4.dp,
+                                    bottomEnd = 4.dp
                                 )
                             )
                             .background(tokens.sliderActive)
@@ -1278,7 +1264,7 @@ private fun DimensionsCustomizationCard(
                     Spacer(modifier = Modifier.width(3.5.dp))
                     Box(
                         modifier = Modifier
-                            .width(4.5.dp)
+                            .width(4.dp)
                             .height(previewThumbH)
                             .clip(RoundedCornerShape(50))
                             .background(tokens.sliderThumb)
@@ -1290,8 +1276,8 @@ private fun DimensionsCustomizationCard(
                             .height(previewBarH)
                             .clip(
                                 RoundedCornerShape(
-                                    topStart = 5.dp,
-                                    bottomStart = 5.dp,
+                                    topStart = 4.dp,
+                                    bottomStart = 4.dp,
                                     topEnd = brightnessOuterCorner,
                                     bottomEnd = brightnessOuterCorner
                                 )
