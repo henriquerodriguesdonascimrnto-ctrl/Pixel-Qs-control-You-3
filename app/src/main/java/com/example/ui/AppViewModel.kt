@@ -158,14 +158,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.resetPanelOpacity()
     }
 
-    fun setTileInactiveOpacity(opacity: Float) {
-        prefs.setTileInactiveOpacity(opacity)
-    }
-
-    fun resetTileInactiveOpacity() {
-        prefs.resetTileInactiveOpacity()
-    }
-
     fun setAnimationSpeed(speed: AnimationSpeed) {
         prefs.setAnimationSpeed(speed)
     }

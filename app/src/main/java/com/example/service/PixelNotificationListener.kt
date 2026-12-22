@@ -53,20 +53,26 @@ class PixelNotificationListener : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeMediaController: MediaController? = null
-    private var lastArtKey: String = ""
+    private val trackColorCache = LruCache<String, Int>(24)
+    private var lastTrackKey: String = ""
+    private var cachedArtBitmap: Bitmap? = null
     private var cachedArtColor: Int? = null
+    private var colorComputedForTrack: Boolean = false
+    private var lastPublishedIsPlaying: Boolean = false
+    private var lastPublishedDurationMs: Long = 0L
+    private var lastPublishedPosMs: Long = 0L
 
     private val sessionsChangedListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-        bindBestMediaController(controllers)
+        bindBestMediaController(controllers, forcePublish = true)
     }
 
     private val mediaCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            publishMediaState(activeMediaController)
+            publishMediaState(activeMediaController, forcePublish = true)
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            publishMediaState(activeMediaController)
+            publishMediaState(activeMediaController, forcePublish = true)
         }
 
         override fun onSessionDestroyed() {
@@ -98,13 +104,13 @@ class PixelNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         super.onNotificationPosted(sbn)
         refreshNotifications()
-        refreshMediaSessions()
+        refreshMediaSessions(forcePublish = false)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         super.onNotificationRemoved(sbn)
         refreshNotifications()
-        refreshMediaSessions()
+        refreshMediaSessions(forcePublish = false)
     }
 
     private fun setupMediaSessionTracking() {
@@ -129,7 +135,7 @@ class PixelNotificationListener : NotificationListenerService() {
         _mediaState.value = MediaPlaybackState(isActive = false)
     }
 
-    fun refreshMediaSessions() {
+    fun refreshMediaSessions(forcePublish: Boolean = true) {
         mainHandler.post {
             runCatching {
                 val msm = mediaSessionManager
@@ -137,7 +143,7 @@ class PixelNotificationListener : NotificationListenerService() {
                     ?: return@runCatching
                 mediaSessionManager = msm
                 val component = ComponentName(this, PixelNotificationListener::class.java)
-                bindBestMediaController(msm.getActiveSessions(component))
+                bindBestMediaController(msm.getActiveSessions(component), forcePublish = forcePublish)
             }
         }
     }
@@ -195,7 +201,7 @@ class PixelNotificationListener : NotificationListenerService() {
         return true
     }
 
-    private fun bindBestMediaController(controllers: List<MediaController>?) {
+    private fun bindBestMediaController(controllers: List<MediaController>?, forcePublish: Boolean = true) {
         val valid = controllers.orEmpty().filter { isRealMediaController(it) }
         val chosen = valid.firstOrNull { ctrl ->
             val st = ctrl.playbackState?.state
@@ -205,17 +211,20 @@ class PixelNotificationListener : NotificationListenerService() {
             st == PlaybackState.STATE_PAUSED
         }
 
-        if (chosen?.sessionToken != activeMediaController?.sessionToken) {
+        val controllerChanged = chosen?.sessionToken != activeMediaController?.sessionToken
+        if (controllerChanged) {
             runCatching { activeMediaController?.unregisterCallback(mediaCallback) }
             activeMediaController = chosen
             runCatching { chosen?.registerCallback(mediaCallback, mainHandler) }
         }
-        publishMediaState(chosen)
+        publishMediaState(chosen, forcePublish = forcePublish || controllerChanged)
     }
 
-    private fun publishMediaState(controller: MediaController?) {
+    private fun publishMediaState(controller: MediaController?, forcePublish: Boolean = true) {
         if (controller == null || !isRealMediaController(controller)) {
-            _mediaState.value = MediaPlaybackState(isActive = false)
+            if (_mediaState.value.isActive) {
+                _mediaState.value = MediaPlaybackState(isActive = false)
+            }
             return
         }
         val pbState = controller.playbackState
@@ -262,35 +271,71 @@ class PixelNotificationListener : NotificationListenerService() {
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
-        val sessionKey = "${pkg}|${cleanTitle}|${cleanArtist}"
+        val trackKey = "${pkg}|${cleanTitle}|${cleanArtist}"
         // Re-show automatically if a brand new track/session starts playing
         val dismissedKey = _dismissedMediaKey.value
-        if (dismissedKey != null && dismissedKey == sessionKey) {
-            _mediaState.value = MediaPlaybackState(isActive = false)
+        if (dismissedKey != null && dismissedKey == trackKey) {
+            if (_mediaState.value.isActive) {
+                _mediaState.value = MediaPlaybackState(isActive = false)
+            }
             return
-        } else if (dismissedKey != null && isPlaying && dismissedKey != sessionKey) {
+        } else if (dismissedKey != null && isPlaying && dismissedKey != trackKey) {
             _dismissedMediaKey.value = null
         }
 
-        val artKey = "${pkg}|${cleanTitle}|${rawArt?.generationId ?: 0}"
-        val smallArt = rawArt?.let { src ->
-            runCatching {
-                val maxDim = 256
-                if (src.width > maxDim || src.height > maxDim) {
-                    val scale = maxDim.toFloat() / maxOf(src.width, src.height)
-                    Bitmap.createScaledBitmap(
-                        src,
-                        (src.width * scale).toInt().coerceAtLeast(1),
-                        (src.height * scale).toInt().coerceAtLeast(1),
-                        true
-                    )
-                } else {
-                    src
-                }
-            }.getOrNull()
+        val isSameTrack = trackKey == lastTrackKey
+        if (!forcePublish &&
+            isSameTrack &&
+            _mediaState.value.isActive &&
+            isPlaying == lastPublishedIsPlaying &&
+            duration == lastPublishedDurationMs &&
+            kotlin.math.abs(position - lastPublishedPosMs) < 3_000L
+        ) {
+            // Avoid redundant recompositions / battery wakeups on identical notification refreshes
+            return
         }
 
-        val currentAccent = if (artKey == lastArtKey) cachedArtColor else null
+        val smallArt: Bitmap? = if (isSameTrack && cachedArtBitmap != null && !cachedArtBitmap!!.isRecycled) {
+            cachedArtBitmap
+        } else {
+            val scaled = rawArt?.let { src ->
+                runCatching {
+                    val maxDim = 256
+                    if (src.width > maxDim || src.height > maxDim) {
+                        val scale = maxDim.toFloat() / maxOf(src.width, src.height)
+                        Bitmap.createScaledBitmap(
+                            src,
+                            (src.width * scale).toInt().coerceAtLeast(1),
+                            (src.height * scale).toInt().coerceAtLeast(1),
+                            true
+                        )
+                    } else {
+                        src
+                    }
+                }.getOrNull()
+            }
+            if (isSameTrack) {
+                scaled ?: cachedArtBitmap
+            } else {
+                scaled
+            }
+        }
+
+        val lruColor = trackColorCache.get(trackKey)
+        if (!isSameTrack) {
+            lastTrackKey = trackKey
+            cachedArtBitmap = smallArt
+            cachedArtColor = lruColor
+            colorComputedForTrack = lruColor != null
+        } else if (cachedArtBitmap == null && smallArt != null) {
+            cachedArtBitmap = smallArt
+        }
+
+        val currentAccent = cachedArtColor ?: lruColor
+        lastPublishedIsPlaying = isPlaying
+        lastPublishedDurationMs = duration
+        lastPublishedPosMs = position
+
         _mediaState.value = MediaPlaybackState(
             isActive = true,
             isPlaying = isPlaying,
@@ -306,21 +351,24 @@ class PixelNotificationListener : NotificationListenerService() {
             lastUpdateElapsedMs = SystemClock.elapsedRealtime()
         )
 
-        if (artKey != lastArtKey) {
-            lastArtKey = artKey
+        // Extract Palette color strictly ONCE per unique track when album art is present
+        if (!colorComputedForTrack && smallArt != null && !smallArt.isRecycled) {
+            colorComputedForTrack = true
+            val extractionKey = trackKey
             ioScope.launch {
-                val color = if (smallArt != null && !smallArt.isRecycled) {
-                    runCatching {
-                        val palette = Palette.from(smallArt).maximumColorCount(12).generate()
-                        palette.getVibrantColor(
-                            palette.getLightVibrantColor(
-                                palette.getDominantColor(0xFF4A6CF7.toInt())
-                            )
+                val color = runCatching {
+                    val palette = Palette.from(smallArt).maximumColorCount(12).generate()
+                    palette.getVibrantColor(
+                        palette.getLightVibrantColor(
+                            palette.getDominantColor(0xFF4A6CF7.toInt())
                         )
-                    }.getOrNull()
-                } else null
-                cachedArtColor = color
-                if (lastArtKey == artKey && color != null) {
+                    )
+                }.getOrNull()
+                if (color != null) {
+                    trackColorCache.put(extractionKey, color)
+                }
+                if (lastTrackKey == extractionKey && color != null) {
+                    cachedArtColor = color
                     _mediaState.value = _mediaState.value.copy(accentColorArgb = color)
                 }
             }

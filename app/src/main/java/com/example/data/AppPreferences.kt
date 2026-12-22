@@ -76,8 +76,6 @@ class AppPreferences private constructor(context: Context) {
             tileHeightDp = prefs.getInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP).coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP),
             brightnessHeightDp = prefs.getInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP).coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP),
             panelOpacity = prefs.getFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY).coerceIn(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY),
-            tileInactiveOpacity = prefs.getFloat(KEY_TILE_INACTIVE_OPACITY, DEFAULT_TILE_INACTIVE_OPACITY)
-                .coerceIn(MIN_TILE_INACTIVE_OPACITY, MAX_TILE_INACTIVE_OPACITY),
             animationSpeed = AnimationSpeed.entries[animSpeedOrdinal],
             showTriggerGuide = prefs.getBoolean(KEY_SHOW_TRIGGER_GUIDE, false),
             serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false),
@@ -231,18 +229,6 @@ class AppPreferences private constructor(context: Context) {
         setPanelOpacity(DEFAULT_PANEL_OPACITY)
     }
 
-    fun setTileInactiveOpacity(opacity: Float) {
-        val clamped = opacity.coerceIn(MIN_TILE_INACTIVE_OPACITY, MAX_TILE_INACTIVE_OPACITY)
-        updateAsync(
-            transform = { it.copy(tileInactiveOpacity = clamped) },
-            persist = { putFloat(KEY_TILE_INACTIVE_OPACITY, clamped) }
-        )
-    }
-
-    fun resetTileInactiveOpacity() {
-        setTileInactiveOpacity(DEFAULT_TILE_INACTIVE_OPACITY)
-    }
-
     fun setAnimationSpeed(speed: AnimationSpeed) {
         updateAsync(
             transform = { it.copy(animationSpeed = speed) },
@@ -280,7 +266,6 @@ class AppPreferences private constructor(context: Context) {
                     tileHeightDp = DEFAULT_TILE_HEIGHT_DP,
                     brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP,
                     panelOpacity = DEFAULT_PANEL_OPACITY,
-                    tileInactiveOpacity = DEFAULT_TILE_INACTIVE_OPACITY,
                     animationSpeed = AnimationSpeed.STANDARD,
                     showTriggerGuide = false,
                     holidayDecorationsEnabled = true,
@@ -299,7 +284,6 @@ class AppPreferences private constructor(context: Context) {
                 putInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP)
                 putInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP)
                 putFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY)
-                putFloat(KEY_TILE_INACTIVE_OPACITY, DEFAULT_TILE_INACTIVE_OPACITY)
                 putInt(KEY_ANIMATION_SPEED, AnimationSpeed.STANDARD.ordinal)
                 putBoolean(KEY_SHOW_TRIGGER_GUIDE, false)
                 putBoolean(KEY_HOLIDAY_DECORATIONS, true)
@@ -319,7 +303,6 @@ class AppPreferences private constructor(context: Context) {
         val safeTileH = restored.tileHeightDp.coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP)
         val safeBrightH = restored.brightnessHeightDp.coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP)
         val safeOpacity = restored.panelOpacity.coerceIn(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY)
-        val safeTileOpacity = restored.tileInactiveOpacity.coerceIn(MIN_TILE_INACTIVE_OPACITY, MAX_TILE_INACTIVE_OPACITY)
         val safeTriggerH = restored.triggerHeightDp.coerceIn(24, 64)
 
         updateAsync(
@@ -335,7 +318,6 @@ class AppPreferences private constructor(context: Context) {
                     tileHeightDp = safeTileH,
                     brightnessHeightDp = safeBrightH,
                     panelOpacity = safeOpacity,
-                    tileInactiveOpacity = safeTileOpacity,
                     animationSpeed = restored.animationSpeed,
                     showTriggerGuide = restored.showTriggerGuide,
                     holidayDecorationsEnabled = restored.holidayDecorationsEnabled,
@@ -356,7 +338,6 @@ class AppPreferences private constructor(context: Context) {
                 putInt(KEY_TILE_HEIGHT_DP, safeTileH)
                 putInt(KEY_BRIGHTNESS_HEIGHT_DP, safeBrightH)
                 putFloat(KEY_PANEL_OPACITY, safeOpacity)
-                putFloat(KEY_TILE_INACTIVE_OPACITY, safeTileOpacity)
                 putInt(KEY_ANIMATION_SPEED, restored.animationSpeed.ordinal)
                 putBoolean(KEY_SHOW_TRIGGER_GUIDE, restored.showTriggerGuide)
                 putBoolean(KEY_HOLIDAY_DECORATIONS, restored.holidayDecorationsEnabled)
@@ -428,7 +409,6 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_TILE_HEIGHT_DP = "tile_height_dp_v31"
         private const val KEY_BRIGHTNESS_HEIGHT_DP = "brightness_height_dp_v4"
         private const val KEY_PANEL_OPACITY = "panel_opacity_v325"
-        private const val KEY_TILE_INACTIVE_OPACITY = "tile_inactive_opacity_v4"
         private const val KEY_ANIMATION_SPEED = "animation_speed_v325"
         private const val KEY_SHOW_TRIGGER_GUIDE = "show_trigger_guide"
         private const val KEY_SERVICE_ENABLED = "service_enabled"
@@ -448,10 +428,6 @@ class AppPreferences private constructor(context: Context) {
         const val DEFAULT_PANEL_OPACITY = 0.88f
         const val MIN_PANEL_OPACITY = 0.60f
         const val MAX_PANEL_OPACITY = 1.0f
-
-        const val DEFAULT_TILE_INACTIVE_OPACITY = 0.70f
-        const val MIN_TILE_INACTIVE_OPACITY = 0.20f
-        const val MAX_TILE_INACTIVE_OPACITY = 1.0f
 
         @Volatile
         private var instance: AppPreferences? = null

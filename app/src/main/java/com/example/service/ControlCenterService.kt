@@ -608,8 +608,7 @@ class ControlCenterService : Service() {
                     PixelQsTheme(
                         palette = palette,
                         darkTheme = dark,
-                        amoledDeepBlack = snap.amoledDeepBlack,
-                        tileInactiveOpacity = snap.tileInactiveOpacity
+                        amoledDeepBlack = snap.amoledDeepBlack
                     ) {
                         ControlCenterOverlayHost(
                             systemStatus = sysStatus,

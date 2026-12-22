@@ -75,9 +75,6 @@
     <string name="settings_dimensions_reset">Restaurar padrão</string>
     <string name="settings_opacity_label">Opacidade do fundo</string>
     <string name="settings_opacity_reset">Restaurar Padrão</string>
-    <string name="settings_tile_opacity_title">Opacidade dos atalhos e brilho</string>
-    <string name="settings_tile_opacity_desc">Ajusta os tiles inativos e o fundo vazio da barra de brilho. Itens ativos ficam 100% sólidos.</string>
-    <string name="settings_tile_opacity_reset">Padrão</string>
     <string name="settings_anim_speed_title">Velocidade das Animações</string>
     <string name="settings_anim_speed_desc">Ajuste a fluidez ao abrir, fechar e expandir a Central</string>
     <string name="anim_speed_standard">Padrão (60 FPS)</string>

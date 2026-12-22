@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.theme.LocalTileInactiveOpacity
 import com.example.ui.theme.PixelQsThemeTokens
 import kotlin.math.roundToInt
 
@@ -57,10 +57,9 @@ fun ExpressiveBrightnessSlider(
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentOnRequestWrite by rememberUpdatedState(onRequestWriteSettings)
 
-    val inactiveOpacity = LocalTileInactiveOpacity.current
     val fillColor = tokens.sliderActive.copy(alpha = 1f)
-    val thumbColor = tokens.sliderThumb
-    val inactiveColor = tokens.overlayTileInactive.copy(alpha = inactiveOpacity)
+    val thumbColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = tokens.overlayTileInactive.copy(alpha = 0.55f)
     val onFillIconColor = tokens.onTileActive
     val onEmptyIconColor = tokens.overlayOnTileInactive
 

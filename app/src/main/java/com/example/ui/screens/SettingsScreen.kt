@@ -116,8 +116,6 @@ fun SettingsScreen(
     onChangeBrightnessHeight: (Int) -> Unit,
     onChangePanelOpacity: (Float) -> Unit,
     onResetPanelOpacity: () -> Unit,
-    onChangeTileInactiveOpacity: (Float) -> Unit,
-    onResetTileInactiveOpacity: () -> Unit,
     onChangeAnimationSpeed: (AnimationSpeed) -> Unit,
     onResetDimensions: () -> Unit,
     onResetAllSettings: () -> Unit,
@@ -630,15 +628,6 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Inactive Tiles & Unfilled Brightness Track Opacity card (20%–100%, default 70%)
-            TileInactiveOpacityCard(
-                tileInactiveOpacity = prefs.tileInactiveOpacity,
-                onChangeTileInactiveOpacity = onChangeTileInactiveOpacity,
-                onResetTileInactiveOpacity = onResetTileInactiveOpacity
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             // Animation Speed selector (Standard 60 FPS / Fast / Disabled Instant)
             AnimationSpeedCard(
                 selectedSpeed = prefs.animationSpeed,
@@ -652,7 +641,6 @@ fun SettingsScreen(
                 tileHeightDp = prefs.tileHeightDp,
                 brightnessHeightDp = prefs.brightnessHeightDp,
                 panelOpacity = prefs.panelOpacity,
-                tileInactiveOpacity = prefs.tileInactiveOpacity,
                 onChangeTileHeight = onChangeTileHeight,
                 onChangeBrightnessHeight = onChangeBrightnessHeight,
                 onResetDimensions = onResetDimensions
@@ -946,117 +934,6 @@ private fun OpacityControlCard(
 }
 
 @Composable
-private fun TileInactiveOpacityCard(
-    tileInactiveOpacity: Float,
-    onChangeTileInactiveOpacity: (Float) -> Unit,
-    onResetTileInactiveOpacity: () -> Unit
-) {
-    val tokens = PixelQsThemeTokens.current
-    val safeOpacity = tileInactiveOpacity.coerceIn(
-        AppPreferences.MIN_TILE_INACTIVE_OPACITY,
-        AppPreferences.MAX_TILE_INACTIVE_OPACITY
-    )
-    val opacityPercent = (safeOpacity * 100f).roundToInt()
-    val defaultPercent = (AppPreferences.DEFAULT_TILE_INACTIVE_OPACITY * 100f).roundToInt()
-    val isDefault = opacityPercent == defaultPercent
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(tokens.surfaceCard)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tokens.tileActive),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    tint = tokens.onTileActive,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_tile_opacity_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.textPrimary
-                )
-                Text(
-                    text = stringResource(R.string.settings_tile_opacity_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(tokens.tileActive)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "$opacityPercent%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = tokens.onTileActive
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Slider(
-                value = opacityPercent.toFloat(),
-                onValueChange = { next ->
-                    val clampedPct = next.roundToInt().coerceIn(20, 100)
-                    onChangeTileInactiveOpacity(clampedPct / 100f)
-                },
-                valueRange = 20f..100f,
-                steps = 79,
-                colors = SliderDefaults.colors(
-                    thumbColor = tokens.accentPrimary,
-                    activeTrackColor = tokens.accentPrimary,
-                    inactiveTrackColor = tokens.tileInactive
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("slider_tile_inactive_opacity")
-            )
-            OutlinedButton(
-                onClick = onResetTileInactiveOpacity,
-                enabled = !isDefault,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("reset_tile_opacity_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_tile_opacity_reset),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isDefault) tokens.textSecondary else tokens.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun AnimationSpeedCard(
     selectedSpeed: AnimationSpeed,
     onSelectSpeed: (AnimationSpeed) -> Unit
@@ -1151,7 +1028,6 @@ private fun DimensionsCustomizationCard(
     tileHeightDp: Int,
     brightnessHeightDp: Int,
     panelOpacity: Float,
-    tileInactiveOpacity: Float,
     onChangeTileHeight: (Int) -> Unit,
     onChangeBrightnessHeight: (Int) -> Unit,
     onResetDimensions: () -> Unit
@@ -1165,10 +1041,6 @@ private fun DimensionsCustomizationCard(
     val safeOpacity = panelOpacity.coerceIn(
         AppPreferences.MIN_PANEL_OPACITY,
         AppPreferences.MAX_PANEL_OPACITY
-    )
-    val safeTileOpacity = tileInactiveOpacity.coerceIn(
-        AppPreferences.MIN_TILE_INACTIVE_OPACITY,
-        AppPreferences.MAX_TILE_INACTIVE_OPACITY
     )
     val isDefault = safeTileH == AppPreferences.DEFAULT_TILE_HEIGHT_DP &&
         safeBrightH == AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP
@@ -1350,7 +1222,7 @@ private fun DimensionsCustomizationCard(
                         .weight(1f)
                         .height(safeTileH.dp)
                         .clip(RoundedCornerShape((safeTileH / 2f).coerceAtLeast(24f).dp))
-                        .background(tokens.overlayTileInactive.copy(alpha = safeTileOpacity)),
+                        .background(tokens.overlayTileInactive.copy(alpha = 0.55f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1395,7 +1267,7 @@ private fun DimensionsCustomizationCard(
                             .width(4.dp)
                             .height(previewThumbH)
                             .clip(RoundedCornerShape(50))
-                            .background(tokens.sliderThumb)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                     Spacer(modifier = Modifier.width(3.5.dp))
                     Box(
@@ -1410,7 +1282,7 @@ private fun DimensionsCustomizationCard(
                                     bottomEnd = brightnessOuterCorner
                                 )
                             )
-                            .background(tokens.overlayTileInactive.copy(alpha = safeTileOpacity))
+                            .background(tokens.overlayTileInactive.copy(alpha = 0.55f))
                     )
                 }
                 Icon(

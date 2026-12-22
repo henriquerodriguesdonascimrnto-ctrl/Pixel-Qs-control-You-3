@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -157,8 +158,13 @@ fun DynamicMediaPlayerCard(
 ) {
     val tokens = PixelQsThemeTokens.current
 
-    val accentColor = remember(media.accentColorArgb, tokens.accentPrimary) {
-        val raw = media.accentColorArgb
+    val trackKey = "${media.packageName}|${media.title}|${media.artist}"
+    var lockedAccentArgb by remember(trackKey) { mutableStateOf(media.accentColorArgb) }
+    if (lockedAccentArgb == null && media.accentColorArgb != null) {
+        lockedAccentArgb = media.accentColorArgb
+    }
+    val accentColor = remember(lockedAccentArgb, tokens.accentPrimary) {
+        val raw = lockedAccentArgb
         if (raw != null) Color(0xFF000000L or (raw.toLong() and 0xFFFFFFL)) else tokens.accentPrimary
     }
     val onAccentColor = remember(accentColor) {
@@ -328,8 +334,9 @@ fun DynamicMediaPlayerCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(if (media.isPlaying) 16.dp else 24.dp))
+                        .minimumInteractiveComponentSize()
+                        .size(width = 56.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(accentColor)
                         .clickable(onClick = onPlayPause)
                         .testTag("media_play_pause_button"),
@@ -341,7 +348,7 @@ fun DynamicMediaPlayerCard(
                             if (media.isPlaying) R.string.media_pause_cd else R.string.media_play_cd
                         ),
                         tint = onAccentColor,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -415,16 +422,21 @@ private fun SquigglyProgressBar(
     onSeekEnd: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "squiggly_wave")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "squiggly_phase"
-    )
+    val phase = if (isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "squiggly_wave")
+        val animatedPhase by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "squiggly_phase"
+        )
+        animatedPhase
+    } else {
+        0f
+    }
 
     val clamped = progress.coerceIn(0f, 1f)
 

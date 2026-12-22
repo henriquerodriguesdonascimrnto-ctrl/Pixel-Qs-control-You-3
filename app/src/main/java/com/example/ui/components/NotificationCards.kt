@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -198,64 +200,101 @@ fun NotificationsSection(
                             )
                         }
 
-                        // Bottom footer: [History circle]   [ Clear all wide pill ]   [Settings circle]
+                        // Compact QPR1 bottom footer: [History pill]  [ Clear all wide pill ]  [Settings pill]
                         item(key = "notif_bottom_actions") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 6.dp, bottom = 24.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .padding(top = 4.dp, bottom = 18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(tokens.overlayTileInactive)
+                                        .size(width = 48.dp, height = 48.dp)
                                         .testTag("notif_history_button")
-                                        .clickable(onClick = onOpenHistory),
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = ripple(bounded = false, radius = 24.dp),
+                                            role = Role.Button,
+                                            onClick = onOpenHistory
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.History,
-                                        contentDescription = stringResource(R.string.notif_history_cd),
-                                        tint = tokens.overlayOnTileInactive,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 44.dp, height = 34.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.overlayTileInactive),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.History,
+                                            contentDescription = stringResource(R.string.notif_history_cd),
+                                            tint = tokens.overlayOnTileInactive,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
 
                                 Box(
                                     modifier = Modifier
+                                        .weight(1f)
                                         .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(tokens.overlayTileInactive)
                                         .testTag("clear_all_notifications_button")
-                                        .clickable(onClick = onClearAll)
-                                        .padding(horizontal = 28.dp, vertical = 12.dp),
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = ripple(bounded = false, radius = 32.dp),
+                                            role = Role.Button,
+                                            onClick = onClearAll
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.notif_clear_all),
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                        color = tokens.overlayOnTileInactive
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(34.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.overlayTileInactive),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.notif_clear_all),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = tokens.overlayOnTileInactive,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
 
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(tokens.overlayTileInactive)
+                                        .size(width = 48.dp, height = 48.dp)
                                         .testTag("notif_settings_button")
-                                        .clickable(onClick = onOpenNotificationSettings),
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = ripple(bounded = false, radius = 24.dp),
+                                            role = Role.Button,
+                                            onClick = onOpenNotificationSettings
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Settings,
-                                        contentDescription = stringResource(R.string.notif_settings_cd),
-                                        tint = tokens.overlayOnTileInactive,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 44.dp, height = 34.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.overlayTileInactive),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = stringResource(R.string.notif_settings_cd),
+                                            tint = tokens.overlayOnTileInactive,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -466,17 +505,26 @@ private fun SwipeableNotificationCard(
                     }
                 }
 
-                // Discreet circular expand/collapse (^ / v) button in top-right corner
-                IconButton(
-                    onClick = {
-                        expanded = !expanded
-                        if (!expanded) activeReplyAction = null
-                    },
-                    modifier = Modifier.testTag("notif_expand_button_${item.packageName}")
+                // Flat horizontal pill expand/collapse (^ / v) button matching Android 16 QPR1
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("notif_expand_button_${item.packageName}")
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = false, radius = 22.dp),
+                            role = Role.Button,
+                            onClick = {
+                                expanded = !expanded
+                                if (!expanded) activeReplyAction = null
+                            }
+                        ),
+                    contentAlignment = Alignment.TopEnd
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .padding(top = 2.dp)
+                            .size(width = 34.dp, height = 22.dp)
                             .clip(CircleShape)
                             .background(tokens.overlayOnTileInactive.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
