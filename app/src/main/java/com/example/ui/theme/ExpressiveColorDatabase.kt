@@ -15,6 +15,8 @@ data class ExpressiveColorTokens(
     val tileActive: Color,
     val onTileActive: Color,
     val onTileInactive: Color,
+    val overlayTileInactive: Color,
+    val overlayOnTileInactive: Color,
     val iconContainerActive: Color,
     val iconContainerInactive: Color,
     val secondaryContainer: Color,
@@ -29,7 +31,8 @@ data class ExpressiveColorTokens(
     val outline: Color,
     val statusBarTint: Color,
     val dangerContainer: Color,
-    val onDangerContainer: Color
+    val onDangerContainer: Color,
+    val isDark: Boolean
 )
 
 data class ExpressivePalette(
@@ -50,7 +53,7 @@ object ExpressiveColorDatabase {
         id: String,
         name: String,
         seed: Int,
-        // Light solid tones
+        // Light tones
         lBg: Long,
         lCard: Long,
         lCardElev: Long,
@@ -65,7 +68,7 @@ object ExpressiveColorDatabase {
         lText: Long,
         lSubtext: Long,
         lOutline: Long,
-        // Dark solid tones
+        // Dark tones
         dBg: Long,
         dCard: Long,
         dCardElev: Long,
@@ -87,41 +90,52 @@ object ExpressiveColorDatabase {
         light = ExpressiveColorTokens(
             panelBackground = Color(lBg),
             surfaceCard = Color(lCard),
-            surfaceCardElevated = Color(lCardElev),
-            tileInactive = Color(lTileOff),
-            tileActive = Color(lTileOn),
-            onTileActive = Color(lOnTileOn),
-            onTileInactive = Color(lOnTileOff),
-            iconContainerActive = Color(lOnTileOn),
-            iconContainerInactive = Color(lCardElev),
+            surfaceCardElevated = Color(0xFFEBECEF),
+            // Neutral inactive tiles in Light app screens (no greenish/blue cast)
+            tileInactive = Color(0xFFECEEF1),
+            // Deep, vibrant, saturated Material You primary in Light theme (Pixel official QPR1)
+            tileActive = Color(lAccent),
+            onTileActive = Color(0xFFFFFFFF),
+            onTileInactive = Color(0xFF1A1C1E),
+            // 93% pure translucent white for inactive tiles in Light Control Center overlay
+            overlayTileInactive = Color(0xEEFFFFFF),
+            overlayOnTileInactive = Color(0xFF1A1C1E),
+            iconContainerActive = Color(0xFFFFFFFF),
+            iconContainerInactive = Color(0xFFE4E6EA),
             secondaryContainer = Color(lSecCont),
             onSecondaryContainer = Color(lOnSecCont),
-            sliderActive = Color(lTileOn),
-            sliderInactive = Color(lTileOff),
-            sliderThumb = Color(lOnTileOn),
+            sliderActive = Color(lAccent),
+            sliderInactive = Color(0xEEFFFFFF),
+            sliderThumb = Color(lAccent),
             accentPrimary = Color(lAccent),
-            onAccentPrimary = Color(lOnAccent),
+            onAccentPrimary = Color(0xFFFFFFFF),
             textPrimary = Color(lText),
             textSecondary = Color(lSubtext),
             outline = Color(lOutline),
             statusBarTint = Color(lBg),
             dangerContainer = Color(0xFFFFDAD6),
-            onDangerContainer = Color(0xFF410002)
+            onDangerContainer = Color(0xFF410002),
+            isDark = false
         ),
         dark = ExpressiveColorTokens(
             panelBackground = Color(dBg),
             surfaceCard = Color(dCard),
-            surfaceCardElevated = Color(dCardElev),
-            tileInactive = Color(dTileOff),
+            surfaceCardElevated = Color(0xFF262629),
+            // Pure neutral dark gray inactive tiles (no green/blue cast)
+            tileInactive = Color(0xFF28282B),
+            // Keep Dark Theme active Material You colors exactly as before
             tileActive = Color(dTileOn),
             onTileActive = Color(dOnTileOn),
-            onTileInactive = Color(dOnTileOff),
+            onTileInactive = Color(0xFFFFFFFF),
+            // 93% pure neutral dark gray for inactive tiles in Dark Control Center overlay
+            overlayTileInactive = Color(0xED242426),
+            overlayOnTileInactive = Color(0xFFFFFFFF),
             iconContainerActive = Color(dOnTileOn),
-            iconContainerInactive = Color(dCardElev),
+            iconContainerInactive = Color(0xFF2C2C30),
             secondaryContainer = Color(dSecCont),
             onSecondaryContainer = Color(dOnSecCont),
             sliderActive = Color(dTileOn),
-            sliderInactive = Color(dTileOff),
+            sliderInactive = Color(0xED242426),
             sliderThumb = Color(dOnTileOn),
             accentPrimary = Color(dAccent),
             onAccentPrimary = Color(dOnAccent),
@@ -130,7 +144,8 @@ object ExpressiveColorDatabase {
             outline = Color(dOutline),
             statusBarTint = Color(dBg),
             dangerContainer = Color(0xFF93000A),
-            onDangerContainer = Color(0xFFFFDAD6)
+            onDangerContainer = Color(0xFFFFDAD6),
+            isDark = true
         )
     )
 

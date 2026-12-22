@@ -55,6 +55,7 @@ private const val FIXED_SPLASH_DURATION_MS = 5000
 @Composable
 fun ExpressiveSplashScreen(
     onFinished: () -> Unit,
+    holidayDecorationsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -135,22 +136,40 @@ fun ExpressiveSplashScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(92.dp)
                     .graphicsLayer {
                         scaleX = iconScale
                         scaleY = iconScale
-                    }
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(tokens.surfaceCard),
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_pixel_qs_foreground_1797713352863),
-                    contentDescription = stringResource(R.string.app_name),
+                Box(
                     modifier = Modifier
-                        .size(84.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                )
+                        .size(92.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(tokens.surfaceCard),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_pixel_qs_foreground_1797713352863),
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                    )
+                }
+
+                if (holidayDecorationsEnabled) {
+                    SantaHatBadge(
+                        tiltDegrees = 18f,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(46.dp)
+                            .graphicsLayer {
+                                translationX = 14.dp.toPx()
+                                translationY = (-18).dp.toPx()
+                            }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -164,6 +183,20 @@ fun ExpressiveSplashScreen(
                     translationY = (1f - titleAlpha) * 20f
                 }
             )
+
+            if (holidayDecorationsEnabled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.splash_holiday_greeting),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.accentPrimary,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            alpha = titleAlpha
+                            translationY = (1f - titleAlpha) * 16f
+                        }
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -185,7 +218,7 @@ fun ExpressiveSplashScreen(
             }
         }
 
-        // Discreet version badge shown exclusively on the Splash Screen
+        // Discreet version badge shown on the Splash Screen
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)

@@ -60,10 +60,14 @@ import com.example.service.PixelNotificationListener
 import com.example.system.PermissionHelper
 import com.example.ui.AppViewModel
 import com.example.ui.components.ControlCenterOverlayHost
+import com.example.ui.components.ExpressiveFloatingToolbar
 import com.example.ui.components.ExpressiveSplashScreen
+import com.example.ui.components.FloatingTab
 import com.example.ui.components.openAndroidSystemSettings
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LanguageOnboardingScreen
+import com.example.ui.screens.NameWelcomeScreen
+import com.example.ui.screens.PermissionsRequiredScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ExpressiveColorDatabase
 import com.example.ui.theme.PixelQsTheme
@@ -98,7 +102,7 @@ class MainActivity : ComponentActivity() {
             val systemStatus by viewModel.systemStatus.collectAsState()
             val permissions by viewModel.permissions.collectAsState()
             val notifications by viewModel.notifications.collectAsState()
-            val wallpaperAccessible by viewModel.wallpaperAccessible.collectAsState()
+            val mediaState by viewModel.mediaState.collectAsState()
             val bannerRes by viewModel.statusBannerRes.collectAsState()
 
             val localizedContext = remember(prefs.appLanguage) {
@@ -229,6 +233,29 @@ class MainActivity : ComponentActivity() {
                                         viewModel.completeFirstLaunchLanguage(chosen)
                                     }
                                 )
+                            } else if (!prefs.hasCompletedNameOnboarding && !showSplash) {
+                                NameWelcomeScreen(
+                                    initialName = prefs.userName,
+                                    onContinue = { chosenName ->
+                                        viewModel.completeNameOnboarding(chosenName)
+                                    }
+                                )
+                            } else if (!permissions.allRequiredGranted && !showSplash) {
+                                PermissionsRequiredScreen(
+                                    permissions = permissions,
+                                    onGrantOverlay = {
+                                        PermissionHelper.openOverlaySettings(this@MainActivity)
+                                    },
+                                    onGrantWriteSettings = {
+                                        PermissionHelper.openWriteSettings(this@MainActivity)
+                                    },
+                                    onGrantNotifications = {
+                                        PermissionHelper.openNotificationListenerSettings(this@MainActivity)
+                                    },
+                                    onGrantAccessibility = {
+                                        PermissionHelper.openAccessibilitySettings(this@MainActivity)
+                                    }
+                                )
                             } else {
                                 AnimatedContent(
                                     targetState = currentScreen,
@@ -243,8 +270,6 @@ class MainActivity : ComponentActivity() {
                                             HomeScreen(
                                                 prefs = prefs,
                                                 serviceRunning = serviceRunning,
-                                                permissions = permissions,
-                                                wallpaperAccessible = wallpaperAccessible,
                                                 onToggleService = { enabled ->
                                                     viewModel.setServiceEnabled(enabled)
                                                 },
@@ -255,19 +280,6 @@ class MainActivity : ComponentActivity() {
                                                     viewModel.controller.dismissNativeShade()
                                                     viewModel.refreshAll()
                                                     showInAppPanel = true
-                                                },
-                                                onGrantOverlay = {
-                                                    PermissionHelper.openOverlaySettings(this@MainActivity)
-                                                },
-                                                onGrantWriteSettings = {
-                                                    PermissionHelper.openWriteSettings(this@MainActivity)
-                                                },
-                                                onGrantNotifications = {
-                                                    PermissionHelper.openNotificationListenerSettings(this@MainActivity)
-                                                },
-                                                onPickWallpaperImage = launchPhotoPicker,
-                                                onGrantAccessibility = {
-                                                    PermissionHelper.openAccessibilitySettings(this@MainActivity)
                                                 }
                                             )
                                         }
@@ -281,6 +293,9 @@ class MainActivity : ComponentActivity() {
                                                 },
                                                 onToggleAmoledDeepBlack = {
                                                     viewModel.setAmoledDeepBlack(it)
+                                                },
+                                                onToggleHolidayDecorations = {
+                                                    viewModel.setHolidayDecorationsEnabled(it)
                                                 },
                                                 onToggleBlockSystemShade = {
                                                     viewModel.setBlockSystemShade(it)
@@ -339,6 +354,20 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+
+                                // M3 Expressive Floating Pill Toolbar (Home & Settings)
+                                if (!showSplash && !showInAppPanel) {
+                                    ExpressiveFloatingToolbar(
+                                        selectedTab = if (currentScreen == AppScreen.HOME) FloatingTab.HOME else FloatingTab.SETTINGS,
+                                        onSelectTab = { tab ->
+                                            currentScreen = when (tab) {
+                                                FloatingTab.HOME -> AppScreen.HOME
+                                                FloatingTab.SETTINGS -> AppScreen.SETTINGS
+                                            }
+                                        },
+                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                    )
+                                }
                             }
 
                             // Live in-app Control Center preview (GPU slide/fade respecting animation speed)
@@ -374,6 +403,7 @@ class MainActivity : ComponentActivity() {
                                 ControlCenterOverlayHost(
                                     systemStatus = systemStatus,
                                     notifications = notifications,
+                                    mediaState = mediaState,
                                     tileLayout = prefs.tileLayout,
                                     controller = viewModel.controller,
                                     initialStage = 1,
@@ -412,7 +442,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Fixed 5-second M3 Expressive Splash Screen showing "v3.2.6 Beta 3"
+                            // Fixed 5-second M3 Expressive Splash Screen showing "v4.0"
                             AnimatedVisibility(
                                 visible = showSplash,
                                 enter = fadeIn(snap()),
@@ -421,6 +451,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             ) {
                                 ExpressiveSplashScreen(
+                                    holidayDecorationsEnabled = prefs.holidayDecorationsEnabled,
                                     onFinished = { showSplash = false }
                                 )
                             }
@@ -429,7 +460,7 @@ class MainActivity : ComponentActivity() {
                                 hostState = snackbarHostState,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 20.dp, start = 16.dp, end = 16.dp)
+                                    .padding(bottom = 94.dp, start = 16.dp, end = 16.dp)
                             ) { data ->
                                 Snackbar(
                                     snackbarData = data,

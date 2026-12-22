@@ -55,6 +55,7 @@ import com.example.data.BatteryMonitor
 import com.example.data.LocaleHelper
 import com.example.data.ThemeMode
 import com.example.data.TriggerPosition
+import com.example.data.WallpaperBlurHelper
 import com.example.receiver.WallpaperChangeReceiver
 import com.example.system.PermissionHelper
 import com.example.system.SystemController
@@ -587,6 +588,7 @@ class ControlCenterService : Service() {
                 val snap by prefs.state.collectAsState()
                 val sysStatus by systemController.status.collectAsState()
                 val notifications by PixelNotificationListener.notifications.collectAsState()
+                val mediaState by PixelNotificationListener.mediaState.collectAsState()
                 val visible by _isPanelVisible.collectAsState()
                 val palette = ExpressiveColorDatabase.getById(snap.activePaletteId)
                 val dark = when (snap.themeMode) {
@@ -608,6 +610,7 @@ class ControlCenterService : Service() {
                         ControlCenterOverlayHost(
                             systemStatus = sysStatus,
                             notifications = notifications,
+                            mediaState = mediaState,
                             tileLayout = snap.tileLayout,
                             controller = systemController,
                             externalDragPx = dragOffset,
@@ -692,6 +695,10 @@ class ControlCenterService : Service() {
         _isPanelVisible.value = true
         systemController.refreshStatus()
         PixelNotificationListener.instance?.refreshNotifications()
+        PixelNotificationListener.instance?.refreshMediaSessions()
+        serviceScope.launch {
+            WallpaperBlurHelper.refreshFromSystemWallpaper(this@ControlCenterService, force = false)
+        }
 
         runCatching {
             wm.updateViewLayout(view, buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true))

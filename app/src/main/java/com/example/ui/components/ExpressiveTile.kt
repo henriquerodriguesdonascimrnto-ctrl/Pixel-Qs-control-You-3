@@ -94,13 +94,13 @@ fun ExpressiveLargeTile(
     val horizPad = (height * 0.22f).coerceIn(12.dp, 18.dp)
 
     val containerColor by animateColorAsState(
-        targetValue = if (active) tokens.tileActive else tokens.tileInactive,
+        targetValue = if (active) tokens.tileActive else tokens.overlayTileInactive,
         animationSpec = FastColorTween,
         label = "tile_bg_large"
     )
 
     val contentColor by animateColorAsState(
-        targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
+        targetValue = if (active) tokens.onTileActive else tokens.overlayOnTileInactive,
         animationSpec = FastColorTween,
         label = "tile_fg_large"
     )
@@ -157,7 +157,7 @@ fun ExpressiveLargeTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
-                    color = contentColor,
+                    color = contentColor.copy(alpha = if (active) 0.90f else 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -223,13 +223,13 @@ fun ExpressiveSmallTile(
     val iconSize = (height * 0.36f).coerceIn(20.dp, 28.dp)
 
     val containerColor by animateColorAsState(
-        targetValue = if (active) tokens.tileActive else tokens.tileInactive,
+        targetValue = if (active) tokens.tileActive else tokens.overlayTileInactive,
         animationSpec = FastColorTween,
         label = "tile_bg_small"
     )
 
     val contentColor by animateColorAsState(
-        targetValue = if (active) tokens.onTileActive else tokens.onTileInactive,
+        targetValue = if (active) tokens.onTileActive else tokens.overlayOnTileInactive,
         animationSpec = FastColorTween,
         label = "tile_fg_small"
     )

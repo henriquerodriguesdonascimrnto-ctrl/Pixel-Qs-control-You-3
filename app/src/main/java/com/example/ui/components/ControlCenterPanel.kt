@@ -11,6 +11,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -36,9 +38,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Dns
@@ -67,6 +71,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,9 +85,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,6 +99,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -99,16 +108,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.AnimationSpeed
 import com.example.data.AppPreferences
+import com.example.data.MediaPlaybackState
+import com.example.data.NotificationActionItem
 import com.example.data.NotificationItem
 import com.example.data.RingerState
 import com.example.data.SystemStatus
 import com.example.data.TileId
 import com.example.data.TileLayoutDefaults
 import com.example.data.TilePlacement
+import com.example.data.WallpaperBlurHelper
+import com.example.service.PixelNotificationListener
 import com.example.system.PermissionHelper
 import com.example.system.SystemController
 import com.example.ui.theme.PixelQsThemeTokens
@@ -224,6 +238,7 @@ fun openAndroidSystemSettings(context: Context) {
 fun ControlCenterOverlayHost(
     systemStatus: SystemStatus,
     notifications: List<NotificationItem>,
+    mediaState: MediaPlaybackState = MediaPlaybackState(isActive = false),
     tileLayout: List<TilePlacement>,
     controller: SystemController,
     initialStage: Int = 1,
@@ -247,6 +262,7 @@ fun ControlCenterOverlayHost(
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val blurredBackdrop by WallpaperBlurHelper.blurredBackdrop.collectAsState()
 
     // Single unified progress Animatable: 0f = closed, 1f = Stage 1, 2f = Stage 2
     val initialProgress = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
@@ -299,8 +315,11 @@ fun ControlCenterOverlayHost(
             nowMillis = System.currentTimeMillis()
             hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
             canWriteSettings = Settings.System.canWrite(context)
+            // Refresh static low-res blurred wallpaper backdrop safely on IO if needed
+            scope.launch { WallpaperBlurHelper.refreshFromSystemWallpaper(context, force = false) }
+            PixelNotificationListener.instance?.refreshMediaSessions()
             while (true) {
-                delay(15_000L)
+                delay(5_000L)
                 nowMillis = System.currentTimeMillis()
                 hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
                 canWriteSettings = Settings.System.canWrite(context)
@@ -575,7 +594,7 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    // Root container — strictly GPU translationY/alpha driven by single Animatable(0f..2f)
+    // Root container — static low-res blurred wallpaper backdrop + translucent tint + GPU motion
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -587,8 +606,22 @@ fun ControlCenterOverlayHost(
                 translationY = -(1f - openFrac) * containerHeightPx * 0.72f
                 alpha = (0.30f + 0.70f * openFrac).coerceIn(0f, 1f)
             }
-            .background(panelSurfaceColor)
     ) {
+        // 1. Pre-blurred low-res wallpaper bitmap (0% GPU shader cost during 60 FPS gestures!)
+        blurredBackdrop?.let { bmp ->
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        // 2. Dynamic Material You translucent glass tint controlled by user Opacity slider (default 88%)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(panelSurfaceColor)
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -848,16 +881,16 @@ fun ControlCenterOverlayHost(
                         ) {
                             repeat(2) { idx ->
                                 val selected = pagerState.currentPage == idx
-                                Box(
-                                    modifier = Modifier
-                                        .width(if (selected) 20.dp else 7.dp)
-                                        .height(7.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) tokens.tileActive
-                                            else tokens.tileInactive.copy(alpha = 0.72f)
+                                        Box(
+                                            modifier = Modifier
+                                                .width(if (selected) 20.dp else 7.dp)
+                                                .height(7.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (selected) tokens.tileActive
+                                                    else tokens.overlayTileInactive.copy(alpha = 0.72f)
+                                                )
                                         )
-                                )
                             }
                         }
 
@@ -927,15 +960,27 @@ fun ControlCenterOverlayHost(
                     }
                 }
 
-                // Stage 1 Notifications layer — anchored right under top 2 compact rows via GPU translationY
-                val showEmptyCard = !hasListenerAccess || notifications.isEmpty()
+                // Stage 1 Media Player + Notifications layer — anchored under compact top rows
+                val showEmptyCard = !hasListenerAccess || (notifications.isEmpty() && !mediaState.isActive)
+                val msgReplySent = stringResource(R.string.msg_reply_sent)
+                val msgReplyErr = stringResource(R.string.msg_reply_failed)
                 NotificationsSection(
                     notifications = notifications,
+                    mediaState = mediaState,
                     hasListenerAccess = hasListenerAccess,
                     listState = notificationsListState,
                     nestedScrollConnection = if (showNotificationsInteractive) notificationsNestedScroll else null,
                     onNotificationClick = { item ->
                         if (showNotificationsInteractive) onNotificationClick(item)
+                    },
+                    onNotificationAction = { item, action ->
+                        if (showNotificationsInteractive) {
+                            PixelNotificationListener.triggerNotificationAction(context, item, action)
+                        }
+                    },
+                    onSendInlineReply = { _, action, replyText ->
+                        val ok = PixelNotificationListener.sendInlineReply(context, action, replyText)
+                        showFeedbackMessage = if (ok) msgReplySent else msgReplyErr
                     },
                     onDismiss = { key ->
                         if (showNotificationsInteractive) onDismissNotification(key)
@@ -943,8 +988,32 @@ fun ControlCenterOverlayHost(
                     onClearAll = {
                         if (showNotificationsInteractive) onClearAllNotifications()
                     },
+                    onOpenHistory = {
+                        if (showNotificationsInteractive) {
+                            onClose()
+                            PixelNotificationListener.openNotificationHistory(context)
+                        }
+                    },
+                    onOpenNotificationSettings = {
+                        if (showNotificationsInteractive) {
+                            onClose()
+                            PixelNotificationListener.openNotificationSettings(context)
+                        }
+                    },
                     onGrantAccess = {
                         if (showNotificationsInteractive) onRequestNotificationAccess()
+                    },
+                    onMediaPlayPause = { PixelNotificationListener.toggleMediaPlayPause() },
+                    onMediaPrevious = { PixelNotificationListener.skipMediaPrevious() },
+                    onMediaNext = { PixelNotificationListener.skipMediaNext() },
+                    onMediaSeekTo = { pos -> PixelNotificationListener.seekMediaTo(pos) },
+                    onMediaOpenOutput = {
+                        onClose()
+                        PixelNotificationListener.openAudioOutputSettings(context)
+                    },
+                    onMediaOpenApp = {
+                        onClose()
+                        PixelNotificationListener.openMediaApp(context)
                     },
                     headerModifier = Modifier.panelVerticalDragInterceptor(
                         enabled = gesturesEnabled && showNotificationsInteractive,
@@ -1164,36 +1233,221 @@ fun ControlCenterOverlayHost(
 @Composable
 private fun PixelStatusCluster(systemStatus: SystemStatus) {
     val tokens = PixelQsThemeTokens.current
-    val batteryBg = if (systemStatus.battery.isCharging) tokens.tileActive else tokens.textPrimary
-    val batteryFg = if (systemStatus.battery.isCharging) tokens.onTileActive else tokens.panelBackground
+    val level = systemStatus.battery.levelPercent.coerceIn(0, 100)
+    val isCharging = systemStatus.battery.isCharging
+    val isLowBattery = level <= 20 && !isCharging
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(
-            imageVector = if (systemStatus.airplaneModeEnabled) Icons.Rounded.SignalCellularOff else Icons.Rounded.SignalCellular4Bar,
-            contentDescription = stringResource(R.string.cd_signal),
-            tint = tokens.textPrimary,
-            modifier = Modifier.size(16.dp)
+        // Active Alarm icon
+        if (systemStatus.alarmSet) {
+            Icon(
+                imageVector = Icons.Rounded.Alarm,
+                contentDescription = stringResource(R.string.cd_alarm),
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+
+        // Do Not Disturb icon
+        if (systemStatus.dndEnabled) {
+            Icon(
+                imageVector = Icons.Rounded.DoNotDisturbOn,
+                contentDescription = stringResource(R.string.tile_dnd),
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+
+        // Airplane replaces cellular bars & network type
+        if (systemStatus.airplaneModeEnabled) {
+            Icon(
+                imageVector = Icons.Rounded.AirplanemodeActive,
+                contentDescription = stringResource(R.string.tile_airplane),
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(15.dp)
+            )
+        } else {
+            if (systemStatus.networkType.isNotBlank()) {
+                Text(
+                    text = systemStatus.networkType,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = tokens.textPrimary
+                )
+            }
+            DynamicSignalBars(
+                level = systemStatus.signalLevel.coerceIn(0, 4),
+                activeColor = tokens.textPrimary,
+                inactiveColor = tokens.textPrimary.copy(alpha = 0.28f)
+            )
+        }
+
+        // Real Wi-Fi connected icon (hidden when disconnected or disabled)
+        if (systemStatus.wifiConnected) {
+            Icon(
+                imageVector = Icons.Rounded.Wifi,
+                contentDescription = stringResource(R.string.tile_wifi),
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+
+        // Horizontal (lying down) Battery Capsule with split dynamic contrast percentage + charging bolt
+        HorizontalPixelBattery(
+            levelPercent = level,
+            isCharging = isCharging,
+            isLowBattery = isLowBattery,
+            textColor = tokens.textPrimary,
+            inverseTextColor = if (isLowBattery || isCharging) Color.White else tokens.panelBackground,
+            chargingColor = Color(0xFF34A853),
+            lowColor = Color(0xFFE53935),
+            normalFillColor = tokens.textPrimary
         )
-        Icon(
-            imageVector = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-            contentDescription = stringResource(R.string.tile_wifi),
-            tint = tokens.textPrimary,
-            modifier = Modifier.size(16.dp)
-        )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(batteryBg)
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "${systemStatus.battery.levelPercent}",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = batteryFg
+    }
+}
+
+@Composable
+private fun DynamicSignalBars(
+    level: Int,
+    activeColor: Color,
+    inactiveColor: Color
+) {
+    Canvas(modifier = Modifier.size(width = 14.dp, height = 12.dp)) {
+        val barCount = 4
+        val gap = 1.6.dp.toPx()
+        val barW = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(1.5f)
+        for (i in 0 until barCount) {
+            val frac = (i + 1) / barCount.toFloat()
+            val barH = size.height * (0.30f + 0.70f * frac)
+            val x = i * (barW + gap)
+            val y = size.height - barH
+            drawRoundRect(
+                color = if (i < level) activeColor else inactiveColor,
+                topLeft = Offset(x, y),
+                size = Size(barW, barH),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+            )
+        }
+    }
+}
+
+/**
+ * Android 16 QPR1 horizontal (lying down) battery capsule:
+ * - Fill shrinks proportionally to the left (0%..100%)
+ * - Turns alert red at <= 20% (unless charging)
+ * - Turns vivid green + shows crisp lightning bolt when charging
+ * - Renders percentage INSIDE the capsule with split contrast via clipRect
+ */
+@Composable
+private fun HorizontalPixelBattery(
+    levelPercent: Int,
+    isCharging: Boolean,
+    isLowBattery: Boolean,
+    textColor: Color,
+    inverseTextColor: Color,
+    chargingColor: Color,
+    lowColor: Color,
+    normalFillColor: Color
+) {
+    val fillFraction = (levelPercent / 100f).coerceIn(0f, 1f)
+    val fillColor = when {
+        isCharging -> chargingColor
+        isLowBattery -> lowColor
+        else -> normalFillColor
+    }
+    val trackColor = textColor.copy(alpha = 0.26f)
+    val capsuleWidth = 30.dp
+    val capsuleHeight = 15.dp
+    val percentText = "$levelPercent"
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(width = capsuleWidth, height = capsuleHeight)
+                    .clip(RoundedCornerShape(4.5.dp))
+                    .background(trackColor),
+                contentAlignment = Alignment.Center
+            ) {
+                // Proportional left-to-right fill
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            val fw = size.width * fillFraction
+                            if (fw > 0f) {
+                                drawRoundRect(
+                                    color = fillColor,
+                                    topLeft = Offset.Zero,
+                                    size = Size(fw, size.height),
+                                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                                )
+                            }
+                            drawContent()
+                        }
+                )
+
+                // Empty-area percentage text (base layer)
+                Text(
+                    text = percentText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = textColor,
+                    maxLines = 1
+                )
+
+                // Filled-area percentage text clipped strictly to fillFraction (split dynamic contrast)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithContent {
+                            clipRect(left = 0f, top = 0f, right = size.width * fillFraction, bottom = size.height) {
+                                this@drawWithContent.drawContent()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = percentText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = inverseTextColor,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Battery right terminal nub
+            Spacer(modifier = Modifier.width(1.5.dp))
+            Box(
+                modifier = Modifier
+                    .size(width = 2.dp, height = 6.dp)
+                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                    .background(textColor.copy(alpha = 0.65f))
+            )
+        }
+
+        // Sharp lightning bolt icon right beside battery tip when charging
+        if (isCharging) {
+            Icon(
+                imageVector = Icons.Rounded.Bolt,
+                contentDescription = stringResource(R.string.cd_charging),
+                tint = chargingColor,
+                modifier = Modifier.size(14.dp)
             )
         }
     }

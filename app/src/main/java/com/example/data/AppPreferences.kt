@@ -67,6 +67,9 @@ class AppPreferences private constructor(context: Context) {
             amoledDeepBlack = prefs.getBoolean(KEY_AMOLED_DEEP_BLACK, false),
             blockSystemShade = prefs.getBoolean(KEY_BLOCK_SYSTEM_SHADE, true),
             isFirstLaunch = prefs.getBoolean(KEY_IS_FIRST_LAUNCH, true),
+            hasCompletedNameOnboarding = prefs.getBoolean(KEY_NAME_ONBOARDING_DONE, false),
+            userName = prefs.getString(KEY_USER_NAME, "") ?: "",
+            holidayDecorationsEnabled = prefs.getBoolean(KEY_HOLIDAY_DECORATIONS, true),
             appLanguage = AppLanguage.entries[langOrdinal],
             triggerPosition = TriggerPosition.entries[triggerOrdinal],
             triggerHeightDp = prefs.getInt(KEY_TRIGGER_HEIGHT_DP, 40).coerceIn(24, 64),
@@ -147,6 +150,32 @@ class AppPreferences private constructor(context: Context) {
                 putInt(KEY_APP_LANGUAGE, language.ordinal)
                 putBoolean(KEY_IS_FIRST_LAUNCH, false)
             }
+        )
+    }
+
+    fun completeNameOnboarding(name: String) {
+        val cleaned = name.trim().take(28)
+        updateAsync(
+            transform = { it.copy(userName = cleaned, hasCompletedNameOnboarding = true) },
+            persist = {
+                putString(KEY_USER_NAME, cleaned)
+                putBoolean(KEY_NAME_ONBOARDING_DONE, true)
+            }
+        )
+    }
+
+    fun setUserName(name: String) {
+        val cleaned = name.trim().take(28)
+        updateAsync(
+            transform = { it.copy(userName = cleaned) },
+            persist = { putString(KEY_USER_NAME, cleaned) }
+        )
+    }
+
+    fun setHolidayDecorationsEnabled(enabled: Boolean) {
+        updateAsync(
+            transform = { it.copy(holidayDecorationsEnabled = enabled) },
+            persist = { putBoolean(KEY_HOLIDAY_DECORATIONS, enabled) }
         )
     }
 
@@ -239,6 +268,7 @@ class AppPreferences private constructor(context: Context) {
                     panelOpacity = DEFAULT_PANEL_OPACITY,
                     animationSpeed = AnimationSpeed.STANDARD,
                     showTriggerGuide = false,
+                    holidayDecorationsEnabled = true,
                     themeMode = ThemeMode.SYSTEM,
                     tileLayout = defaultLayout,
                     prefsLoaded = true
@@ -256,6 +286,7 @@ class AppPreferences private constructor(context: Context) {
                 putFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY)
                 putInt(KEY_ANIMATION_SPEED, AnimationSpeed.STANDARD.ordinal)
                 putBoolean(KEY_SHOW_TRIGGER_GUIDE, false)
+                putBoolean(KEY_HOLIDAY_DECORATIONS, true)
                 putInt(KEY_THEME_MODE, ThemeMode.SYSTEM.ordinal)
                 putString(KEY_TILE_LAYOUT, serializedLayout)
             }
@@ -289,6 +320,8 @@ class AppPreferences private constructor(context: Context) {
                     panelOpacity = safeOpacity,
                     animationSpeed = restored.animationSpeed,
                     showTriggerGuide = restored.showTriggerGuide,
+                    holidayDecorationsEnabled = restored.holidayDecorationsEnabled,
+                    userName = restored.userName.ifBlank { current.userName },
                     themeMode = restored.themeMode,
                     tileLayout = normalizedLayout,
                     prefsLoaded = true
@@ -307,6 +340,8 @@ class AppPreferences private constructor(context: Context) {
                 putFloat(KEY_PANEL_OPACITY, safeOpacity)
                 putInt(KEY_ANIMATION_SPEED, restored.animationSpeed.ordinal)
                 putBoolean(KEY_SHOW_TRIGGER_GUIDE, restored.showTriggerGuide)
+                putBoolean(KEY_HOLIDAY_DECORATIONS, restored.holidayDecorationsEnabled)
+                if (restored.userName.isNotBlank()) putString(KEY_USER_NAME, restored.userName.trim().take(28))
                 putInt(KEY_THEME_MODE, restored.themeMode.ordinal)
                 putString(KEY_TILE_LAYOUT, serializedLayout)
             }
@@ -365,11 +400,14 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_AMOLED_DEEP_BLACK = "amoled_deep_black_manual"
         private const val KEY_BLOCK_SYSTEM_SHADE = "block_system_shade"
         private const val KEY_IS_FIRST_LAUNCH = "is_first_launch_v3"
+        private const val KEY_NAME_ONBOARDING_DONE = "name_onboarding_done_v4"
+        private const val KEY_USER_NAME = "user_name_v4"
+        private const val KEY_HOLIDAY_DECORATIONS = "holiday_decorations_v4"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_TRIGGER_POSITION = "trigger_position"
         private const val KEY_TRIGGER_HEIGHT_DP = "trigger_height_dp_v3"
         private const val KEY_TILE_HEIGHT_DP = "tile_height_dp_v31"
-        private const val KEY_BRIGHTNESS_HEIGHT_DP = "brightness_height_dp_v31"
+        private const val KEY_BRIGHTNESS_HEIGHT_DP = "brightness_height_dp_v4"
         private const val KEY_PANEL_OPACITY = "panel_opacity_v325"
         private const val KEY_ANIMATION_SPEED = "animation_speed_v325"
         private const val KEY_SHOW_TRIGGER_GUIDE = "show_trigger_guide"
@@ -383,9 +421,9 @@ class AppPreferences private constructor(context: Context) {
         const val MIN_TILE_HEIGHT_DP = 48
         const val MAX_TILE_HEIGHT_DP = 84
 
-        const val DEFAULT_BRIGHTNESS_HEIGHT_DP = 48
-        const val MIN_BRIGHTNESS_HEIGHT_DP = 36
-        const val MAX_BRIGHTNESS_HEIGHT_DP = 68
+        const val DEFAULT_BRIGHTNESS_HEIGHT_DP = 40
+        const val MIN_BRIGHTNESS_HEIGHT_DP = 28
+        const val MAX_BRIGHTNESS_HEIGHT_DP = 60
 
         const val DEFAULT_PANEL_OPACITY = 0.88f
         const val MIN_PANEL_OPACITY = 0.60f

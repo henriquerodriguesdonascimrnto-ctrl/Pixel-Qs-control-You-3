@@ -25,8 +25,9 @@ val PixelShapes = Shapes(
 
 private val AmoledBlack = Color(0xFF000000)
 private val AmoledCard = Color(0xFF141416)
-private val AmoledCardElevated = Color(0xFF1E1E22)
-private val AmoledTileInactive = Color(0xFF202025)
+private val AmoledCardElevated = Color(0xFF1E1E20)
+private val AmoledTileInactive = Color(0xFF212124)
+private val AmoledOverlayTileInactive = Color(0xED1F1F22)
 
 @Composable
 fun PixelQsTheme(
@@ -43,9 +44,11 @@ fun PixelQsTheme(
             surfaceCard = AmoledCard,
             surfaceCardElevated = AmoledCardElevated,
             tileInactive = AmoledTileInactive,
-            sliderInactive = AmoledTileInactive,
+            overlayTileInactive = AmoledOverlayTileInactive,
+            overlayOnTileInactive = Color(0xFFFFFFFF),
+            sliderInactive = AmoledOverlayTileInactive,
             statusBarTint = AmoledBlack,
-            outline = Color(0xFF34343C)
+            outline = Color(0xFF343438)
         )
     } else {
         baseTokens

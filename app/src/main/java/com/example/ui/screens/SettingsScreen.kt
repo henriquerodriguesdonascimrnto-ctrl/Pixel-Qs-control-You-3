@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Check
@@ -100,6 +101,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onToggleDynamicWallpaper: (Boolean) -> Unit,
     onToggleAmoledDeepBlack: (Boolean) -> Unit,
+    onToggleHolidayDecorations: (Boolean) -> Unit,
     onToggleBlockSystemShade: (Boolean) -> Unit,
     onChangeLanguage: (AppLanguage) -> Unit,
     onChangeThemeMode: (ThemeMode) -> Unit,
@@ -615,6 +617,26 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            // Optional Holiday / Christmas Decorations toggle
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(tokens.surfaceCard)
+                    .padding(16.dp)
+            ) {
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = stringResource(R.string.settings_holiday_title),
+                    subtitle = stringResource(R.string.settings_holiday_desc),
+                    checked = prefs.holidayDecorationsEnabled,
+                    onCheckedChange = onToggleHolidayDecorations,
+                    testTag = "switch_holiday_decorations"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             // Background Opacity card (60%–100%, default 88%) with inline "Restore Default" button
             OpacityControlCard(
                 panelOpacity = prefs.panelOpacity,
@@ -745,7 +767,7 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(104.dp))
         }
     }
 
@@ -1121,7 +1143,7 @@ private fun DimensionsCustomizationCard(
             )
         }
 
-        // Slider 2: Brightness Bar Height (36dp - 68dp, default 48dp)
+        // Slider 2: Brightness Bar Height (28dp - 60dp, default 40dp)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1226,48 +1248,50 @@ private fun DimensionsCustomizationCard(
                 }
             }
 
-            // Live brightness slider preview
+            // Live brightness slider preview (Android 16 QPR1 protruding vertical pill thumb)
+            val previewBarH = safeBrightH.dp
+            val previewThumbH = (safeBrightH + 12).dp
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(safeBrightH.dp)
-                    .clip(RoundedCornerShape(brightnessOuterCorner))
+                    .height(previewThumbH),
+                contentAlignment = Alignment.Center
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(0.62f)
-                            .height(safeBrightH.dp)
+                            .height(previewBarH)
                             .clip(
                                 RoundedCornerShape(
                                     topStart = brightnessOuterCorner,
                                     bottomStart = brightnessOuterCorner,
-                                    topEnd = 4.dp,
-                                    bottomEnd = 4.dp
+                                    topEnd = 5.dp,
+                                    bottomEnd = 5.dp
                                 )
                             )
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(tokens.sliderActive)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.5.dp))
                     Box(
                         modifier = Modifier
-                            .width(4.dp)
-                            .height((safeBrightH - 4).coerceAtLeast(24).dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.primary)
+                            .width(4.5.dp)
+                            .height(previewThumbH)
+                            .clip(RoundedCornerShape(50))
+                            .background(tokens.sliderThumb)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.5.dp))
                     Box(
                         modifier = Modifier
                             .weight(0.38f)
-                            .height(safeBrightH.dp)
+                            .height(previewBarH)
                             .clip(
                                 RoundedCornerShape(
-                                    topStart = 4.dp,
-                                    bottomStart = 4.dp,
+                                    topStart = 5.dp,
+                                    bottomStart = 5.dp,
                                     topEnd = brightnessOuterCorner,
                                     bottomEnd = brightnessOuterCorner
                                 )
@@ -1278,11 +1302,11 @@ private fun DimensionsCustomizationCard(
                 Icon(
                     imageVector = Icons.Rounded.BrightnessMedium,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = tokens.onTileActive,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = (safeBrightH * 0.28f).coerceIn(10f, 16f).dp)
-                        .size((safeBrightH * 0.45f).coerceIn(18f, 26f).dp)
+                        .size((safeBrightH * 0.48f).coerceIn(16f, 24f).dp)
                 )
             }
         }

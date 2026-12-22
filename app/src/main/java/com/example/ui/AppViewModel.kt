@@ -14,12 +14,14 @@ import com.example.data.BackupManager
 import com.example.data.BatteryMonitor
 import com.example.data.BatteryState
 import com.example.data.ExtractionResult
+import com.example.data.MediaPlaybackState
 import com.example.data.NotificationItem
 import com.example.data.PermissionStatus
 import com.example.data.SystemStatus
 import com.example.data.ThemeMode
 import com.example.data.TilePlacement
 import com.example.data.TriggerPosition
+import com.example.data.WallpaperBlurHelper
 import com.example.data.WallpaperColorExtractor
 import com.example.service.ControlCenterService
 import com.example.service.PixelNotificationListener
@@ -40,6 +42,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val systemStatus: StateFlow<SystemStatus> = controller.status
     val batteryState: StateFlow<BatteryState> = BatteryMonitor.batteryState
     val notifications: StateFlow<List<NotificationItem>> = PixelNotificationListener.notifications
+    val mediaState: StateFlow<MediaPlaybackState> = PixelNotificationListener.mediaState
     val serviceRunning: StateFlow<Boolean> = ControlCenterService.isRunning
     val usingAccessibilityOverlay: StateFlow<Boolean> = ControlCenterService.usingAccessibilityOverlay
 
@@ -101,6 +104,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeFirstLaunchLanguage(language: AppLanguage) {
         prefs.completeFirstLaunchLanguage(language)
+    }
+
+    fun completeNameOnboarding(name: String) {
+        prefs.completeNameOnboarding(name)
+    }
+
+    fun setHolidayDecorationsEnabled(enabled: Boolean) {
+        prefs.setHolidayDecorationsEnabled(enabled)
     }
 
     fun setAppLanguage(language: AppLanguage) {
@@ -210,6 +221,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val result = WallpaperColorExtractor.extractFromSystemWallpaper(
                 context = appContext
             )
+            WallpaperBlurHelper.refreshFromSystemWallpaper(appContext, force = true)
             when (result) {
                 ExtractionResult.SUCCESS_WALLPAPER -> {
                     _wallpaperAccessible.value = true
@@ -235,6 +247,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun extractFromSelectedImage(uri: Uri) {
         viewModelScope.launch {
             val result = WallpaperColorExtractor.extractFromUri(appContext, uri)
+            WallpaperBlurHelper.refreshFromUri(appContext, uri)
             _statusBannerRes.value = if (result == ExtractionResult.SUCCESS_PICKER) {
                 R.string.msg_wp_picker_ok
             } else {

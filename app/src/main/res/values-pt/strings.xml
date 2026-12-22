@@ -1,15 +1,16 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">Central em 2 estágios • Material 3 Expressive</string>
-    <string name="splash_version">v3.2.6 Beta 3</string>
+    <string name="splash_version">v4.0</string>
     <string name="badge_new">NOVO</string>
+    <string name="splash_holiday_greeting">Boas Festas! 🎄✨</string>
 
     <!-- Serviço e Acessibilidade -->
     <string name="service_notification_channel_name">Serviço Pixel Qs</string>
     <string name="service_notification_channel_desc">Mantém o gesto da barra de status sempre ativo em segundo plano.</string>
     <string name="service_notification_text">Pixel Qs control You 3 ativo • Toque para configurar</string>
     <string name="accessibility_service_label">Pixel Qs control You 3</string>
-    <string name="accessibility_service_description">Opcional: bloqueia a barra nativa quando ativado, tira captura de tela limpa e abre o menu de energia.</string>
+    <string name="accessibility_service_description">Obrigatório: controla a barra de gesto invisível no topo, bloqueia a cortina original, tira captura de tela limpa e abre o menu de energia.</string>
 
     <!-- Idioma -->
     <string name="lang_onboarding_title">Escolha seu idioma</string>
@@ -41,10 +42,27 @@
     <string name="perm_wallpaper_title">Armazenamento / Papel de parede</string>
     <string name="perm_wallpaper_desc_ok">Leitura automática ativa • Toque para escolher imagem</string>
     <string name="perm_wallpaper_desc_pick">Toque para selecionar imagem do papel de parede</string>
-    <string name="perm_access_title">Acessibilidade (Opcional)</string>
-    <string name="perm_access_desc">Bloqueia a barra original, captura tela e menu energia</string>
+    <string name="perm_access_title">Acessibilidade</string>
+    <string name="perm_access_desc">Obrigatória para a barra de gesto invisível no topo, bloqueio da cortina original e capturas</string>
     <string name="perm_granted_cd">Concedida</string>
     <string name="perm_pending_cd">Pendente</string>
+
+    <!-- Boas-Vindas Nome -->
+    <string name="welcome_name_title">Como devemos chamar você?</string>
+    <string name="welcome_name_subtitle">Personalize a saudação da tela inicial. Você pode alterar depois.</string>
+    <string name="welcome_name_hint">Seu nome</string>
+    <string name="welcome_name_continue">Continuar</string>
+    <string name="home_greeting_named">Olá, %1$s!</string>
+    <string name="home_greeting_default">Olá!</string>
+
+    <!-- Tela Cheia de Permissões -->
+    <string name="perms_screen_title">Conceder permissões</string>
+    <string name="perms_screen_subtitle">Ative as %1$d permissões obrigatórias para liberar a Central de Controle. Esta tela some automaticamente assim que concluir.</string>
+    <string name="perms_remaining_fmt">Faltam %1$d</string>
+
+    <!-- Barra Flutuante -->
+    <string name="nav_home">Home</string>
+    <string name="nav_settings">Configurações</string>
 
     <!-- Configurações -->
     <string name="settings_title">Configurações</string>
@@ -112,6 +130,23 @@
     <string name="notif_now">agora</string>
     <string name="notif_min_fmt">%1$d min</string>
     <string name="notif_dismiss_cd">Dispensar notificação</string>
+    <string name="notif_expand_cd">Expandir notificação</string>
+    <string name="notif_collapse_cd">Recolher notificação</string>
+    <string name="notif_history_cd">Histórico de notificações</string>
+    <string name="notif_settings_cd">Configurações de notificação</string>
+    <string name="notif_reply_placeholder">Escrever resposta…</string>
+    <string name="notif_send_reply_cd">Enviar resposta</string>
+    <string name="media_output_phone">Telefone</string>
+    <string name="media_play_cd">Reproduzir</string>
+    <string name="media_pause_cd">Pausar</string>
+    <string name="media_prev_cd">Faixa anterior</string>
+    <string name="media_next_cd">Próxima faixa</string>
+    <string name="cd_alarm">Alarme</string>
+    <string name="cd_charging">Carregando</string>
+    <string name="settings_holiday_title">Enfeites de Natal / Festas</string>
+    <string name="settings_holiday_desc">Gorros de Natal sutis, saudação na abertura e detalhe festivo na Home</string>
+    <string name="msg_reply_sent">Resposta enviada!</string>
+    <string name="msg_reply_failed">Não foi possível enviar a resposta.</string>
     <string name="carrier_fallback">Operadora</string>
     <string name="brightness_cd">Brilho da tela</string>
     <string name="state_on">Ativado</string>

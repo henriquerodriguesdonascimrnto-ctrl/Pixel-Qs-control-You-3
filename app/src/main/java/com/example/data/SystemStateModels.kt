@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import com.example.R
@@ -61,17 +62,6 @@ object TileLayoutDefaults {
     const val MAX_ROWS_PER_PAGE = 4
     const val COLS_PER_ROW = 4
 
-    /**
-     * Default 4x4 layout:
-     * Page 1 (4 full rows):
-     *   Row 1: Wi-Fi (2x1), Bluetooth (2x1)
-     *   Row 2: Flashlight (1x1), Mobile Data (1x1), DND (2x1)
-     *   Row 3: Airplane (1x1), Auto-rotate (1x1), Sound/Vibrate (2x1)
-     *   Row 4: Location (1x1), Hotspot (1x1), Battery Saver (1x1), Screenshot (1x1)
-     * Page 2:
-     *   Row 1: Caffeine (2x1), Private DNS (2x1)
-     *   Row 2: Color Inversion (1x1), Calculator (1x1)
-     */
     fun defaultPlacements(): List<TilePlacement> = listOf(
         // Page 1 (4 rows)
         TilePlacement(TileId.WIFI, true, 0, 0, true),
@@ -123,9 +113,12 @@ data class BatteryState(
 
 data class SystemStatus(
     val wifiEnabled: Boolean = true,
+    val wifiConnected: Boolean = false,
     val mobileDataEnabled: Boolean = false,
     val carrierName: String = "",
     val signalLevel: Int = 4,
+    val networkType: String = "",
+    val alarmSet: Boolean = false,
     val bluetoothEnabled: Boolean = false,
     val flashlightEnabled: Boolean = false,
     val dndEnabled: Boolean = false,
@@ -146,6 +139,14 @@ enum class RingerState(@StringRes val labelRes: Int, @StringRes val subtitleRes:
     SILENT(R.string.tile_ringer_silent, R.string.tile_ringer_silent_sub)
 }
 
+data class NotificationActionItem(
+    val index: Int,
+    val title: String,
+    val actionIntent: PendingIntent?,
+    val remoteInputs: List<RemoteInput> = emptyList(),
+    val isReply: Boolean = false
+)
+
 data class NotificationItem(
     val key: String,
     val packageName: String,
@@ -156,7 +157,23 @@ data class NotificationItem(
     val icon: Bitmap? = null,
     val isClearable: Boolean = true,
     val contentIntent: PendingIntent? = null,
-    val isAutoCancel: Boolean = true
+    val isAutoCancel: Boolean = true,
+    val actions: List<NotificationActionItem> = emptyList()
+)
+
+data class MediaPlaybackState(
+    val isActive: Boolean = false,
+    val isPlaying: Boolean = false,
+    val title: String = "",
+    val artist: String = "",
+    val appName: String = "",
+    val packageName: String = "",
+    val albumArt: Bitmap? = null,
+    val accentColorArgb: Int? = null,
+    val durationMs: Long = 0L,
+    val positionMs: Long = 0L,
+    val outputLabel: String = "",
+    val lastUpdateElapsedMs: Long = 0L
 )
 
 data class PermissionStatus(
@@ -166,7 +183,19 @@ data class PermissionStatus(
     val dndPolicyGranted: Boolean = false,
     val accessibilityGranted: Boolean = false,
     val postNotificationsGranted: Boolean = false
-)
+) {
+    /** All core permissions required for v4.0 Control Center operation. */
+    val allRequiredGranted: Boolean
+        get() = overlayGranted && writeSettingsGranted && notificationListenerGranted && accessibilityGranted
+
+    val missingRequiredCount: Int
+        get() = listOf(
+            overlayGranted,
+            writeSettingsGranted,
+            notificationListenerGranted,
+            accessibilityGranted
+        ).count { !it }
+}
 
 enum class ExtractionResult {
     SUCCESS_WALLPAPER,
@@ -181,11 +210,14 @@ data class AppPrefsSnapshot(
     val amoledDeepBlack: Boolean = false,
     val blockSystemShade: Boolean = true,
     val isFirstLaunch: Boolean = true,
+    val hasCompletedNameOnboarding: Boolean = false,
+    val userName: String = "",
+    val holidayDecorationsEnabled: Boolean = true,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val triggerPosition: TriggerPosition = TriggerPosition.FULL,
     val triggerHeightDp: Int = 40,
     val tileHeightDp: Int = 64,
-    val brightnessHeightDp: Int = 48,
+    val brightnessHeightDp: Int = 40,
     val panelOpacity: Float = 0.88f,
     val animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     val showTriggerGuide: Boolean = false,

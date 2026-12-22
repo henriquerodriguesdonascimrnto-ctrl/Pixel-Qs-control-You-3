@@ -1,5 +1,6 @@
 package com.example.system
 
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -50,6 +51,8 @@ class SystemController private constructor(context: Context) {
         appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
     private val telephonyManager =
         appContext.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private val alarmManager =
+        appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
     private val _status = MutableStateFlow(SystemStatus())
     val status: StateFlow<SystemStatus> = _status.asStateFlow()
@@ -133,13 +136,20 @@ class SystemController private constructor(context: Context) {
         } catch (_: Exception) {
             ""
         }
+        val wifiConnectedNow = isWifiConnected()
+        val realSignal = if (airplaneOn) 0 else readCellularSignalLevel(mobileOn)
+        val networkLabel = if (airplaneOn || !mobileOn) "" else readNetworkTypeLabel()
+        val alarmActive = runCatching { alarmManager?.nextAlarmClock != null }.getOrDefault(false)
 
         _status.update { current ->
             current.copy(
                 wifiEnabled = wifiOn,
+                wifiConnected = wifiConnectedNow,
                 mobileDataEnabled = mobileOn,
                 carrierName = carrier,
-                signalLevel = if (airplaneOn) 0 else if (mobileOn) 4 else 3,
+                signalLevel = realSignal,
+                networkType = networkLabel,
+                alarmSet = alarmActive,
                 bluetoothEnabled = btOn,
                 dndEnabled = dndOn,
                 airplaneModeEnabled = airplaneOn,
@@ -153,6 +163,56 @@ class SystemController private constructor(context: Context) {
                 battery = battery
             )
         }
+    }
+
+    private fun isWifiConnected(): Boolean = try {
+        val nw = connectivityManager.activeNetwork
+        val caps = nw?.let { connectivityManager.getNetworkCapabilities(it) }
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun readCellularSignalLevel(mobileConnected: Boolean): Int {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val lvl = telephonyManager?.signalStrength?.level
+                if (lvl != null && lvl in 0..4) return lvl
+            }
+            if (mobileConnected) 4 else 2
+        } catch (_: Exception) {
+            if (mobileConnected) 4 else 2
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readNetworkTypeLabel(): String = try {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            telephonyManager?.dataNetworkType ?: TelephonyManager.NETWORK_TYPE_UNKNOWN
+        } else {
+            telephonyManager?.networkType ?: TelephonyManager.NETWORK_TYPE_UNKNOWN
+        }
+        when (type) {
+            TelephonyManager.NETWORK_TYPE_NR -> "5G"
+            TelephonyManager.NETWORK_TYPE_LTE -> "4G"
+            TelephonyManager.NETWORK_TYPE_HSPAP,
+            TelephonyManager.NETWORK_TYPE_HSPA,
+            TelephonyManager.NETWORK_TYPE_HSDPA,
+            TelephonyManager.NETWORK_TYPE_HSUPA,
+            TelephonyManager.NETWORK_TYPE_UMTS,
+            TelephonyManager.NETWORK_TYPE_EVDO_0,
+            TelephonyManager.NETWORK_TYPE_EVDO_A,
+            TelephonyManager.NETWORK_TYPE_EVDO_B -> "3G"
+            TelephonyManager.NETWORK_TYPE_EDGE,
+            TelephonyManager.NETWORK_TYPE_GPRS,
+            TelephonyManager.NETWORK_TYPE_CDMA,
+            TelephonyManager.NETWORK_TYPE_1xRTT -> "E"
+            else -> ""
+        }
+    } catch (_: SecurityException) {
+        ""
+    } catch (_: Exception) {
+        ""
     }
 
     private fun isWifiEnabled(): Boolean = try {

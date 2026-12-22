@@ -1,15 +1,16 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">2-stage control center • Material 3 Expressive</string>
-    <string name="splash_version">v3.2.6 Beta 3</string>
+    <string name="splash_version">v4.0</string>
     <string name="badge_new">NEW</string>
+    <string name="splash_holiday_greeting">Happy Holidays! 🎄✨</string>
 
     <!-- Service & Accessibility -->
     <string name="service_notification_channel_name">Pixel Qs Service</string>
     <string name="service_notification_channel_desc">Keeps the top status bar gesture active in the background.</string>
     <string name="service_notification_text">Pixel Qs control You 3 active • Tap to configure</string>
     <string name="accessibility_service_label">Pixel Qs control You 3</string>
-    <string name="accessibility_service_description">Optional: blocks the native notification shade when enabled, takes clean screenshots, and opens the power menu.</string>
+    <string name="accessibility_service_description">Required: powers the invisible top status bar gesture, blocks the native notification shade, takes clean screenshots, and opens the power menu.</string>
 
     <!-- Language Onboarding & Selector -->
     <string name="lang_onboarding_title">Choose your language</string>
@@ -41,10 +42,27 @@
     <string name="perm_wallpaper_title">Wallpaper / Image colors</string>
     <string name="perm_wallpaper_desc_ok">Automatic reading active • Tap to pick an image</string>
     <string name="perm_wallpaper_desc_pick">Tap to pick a wallpaper image for colors</string>
-    <string name="perm_access_title">Accessibility (Optional)</string>
-    <string name="perm_access_desc">Blocks native shade, takes screenshots, and opens power menu</string>
+    <string name="perm_access_title">Accessibility</string>
+    <string name="perm_access_desc">Required for the invisible top gesture bar, shade blocking, screenshots, and power menu</string>
     <string name="perm_granted_cd">Granted</string>
     <string name="perm_pending_cd">Pending</string>
+
+    <!-- Welcome Name Onboarding -->
+    <string name="welcome_name_title">What should we call you?</string>
+    <string name="welcome_name_subtitle">Personalize your Home greeting. You can change this anytime.</string>
+    <string name="welcome_name_hint">Your name</string>
+    <string name="welcome_name_continue">Continue</string>
+    <string name="home_greeting_named">Hello, %1$s!</string>
+    <string name="home_greeting_default">Hello!</string>
+
+    <!-- Fullscreen Permissions Screen -->
+    <string name="perms_screen_title">Setup permissions</string>
+    <string name="perms_screen_subtitle">Grant all %1$d required permissions to unlock the Control Center. This screen disappears automatically once complete.</string>
+    <string name="perms_remaining_fmt">%1$d remaining</string>
+
+    <!-- Floating Toolbar Tabs -->
+    <string name="nav_home">Home</string>
+    <string name="nav_settings">Settings</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -112,6 +130,23 @@
     <string name="notif_now">now</string>
     <string name="notif_min_fmt">%1$d min</string>
     <string name="notif_dismiss_cd">Dismiss notification</string>
+    <string name="notif_expand_cd">Expand notification</string>
+    <string name="notif_collapse_cd">Collapse notification</string>
+    <string name="notif_history_cd">Notification history</string>
+    <string name="notif_settings_cd">Notification settings</string>
+    <string name="notif_reply_placeholder">Write a reply…</string>
+    <string name="notif_send_reply_cd">Send reply</string>
+    <string name="media_output_phone">Phone</string>
+    <string name="media_play_cd">Play</string>
+    <string name="media_pause_cd">Pause</string>
+    <string name="media_prev_cd">Previous track</string>
+    <string name="media_next_cd">Next track</string>
+    <string name="cd_alarm">Alarm</string>
+    <string name="cd_charging">Charging</string>
+    <string name="settings_holiday_title">Christmas / Holiday decorations</string>
+    <string name="settings_holiday_desc">Subtle Santa hats, holiday greeting on splash, and festive accent on Home</string>
+    <string name="msg_reply_sent">Reply sent!</string>
+    <string name="msg_reply_failed">Could not send reply.</string>
     <string name="carrier_fallback">Carrier</string>
     <string name="brightness_cd">Screen brightness</string>
     <string name="state_on">On</string>

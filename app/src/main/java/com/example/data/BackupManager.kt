@@ -103,6 +103,8 @@ object BackupManager {
                 ).toDouble()
             )
             put("animationSpeed", snapshot.animationSpeed.name)
+            put("holidayDecorationsEnabled", snapshot.holidayDecorationsEnabled)
+            if (snapshot.userName.isNotBlank()) put("userName", snapshot.userName.trim().take(28))
 
             val tilesArray = JSONArray()
             snapshot.tileLayout.forEach { placement ->
@@ -199,6 +201,12 @@ object BackupManager {
                 showTriggerGuide = if (root.has("showTriggerGuide")) {
                     root.optBoolean("showTriggerGuide", fallback.showTriggerGuide)
                 } else fallback.showTriggerGuide,
+                holidayDecorationsEnabled = if (root.has("holidayDecorationsEnabled")) {
+                    root.optBoolean("holidayDecorationsEnabled", fallback.holidayDecorationsEnabled)
+                } else fallback.holidayDecorationsEnabled,
+                userName = if (root.has("userName")) {
+                    root.optString("userName", fallback.userName).trim().take(28)
+                } else fallback.userName,
                 tileLayout = parsedLayout
             )
         }.getOrNull()

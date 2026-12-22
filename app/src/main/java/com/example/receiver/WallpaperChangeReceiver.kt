@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.data.AppPreferences
+import com.example.data.WallpaperBlurHelper
 import com.example.data.WallpaperColorExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,13 +20,14 @@ class WallpaperChangeReceiver : BroadcastReceiver() {
         if (intent?.action != Intent.ACTION_WALLPAPER_CHANGED) return
 
         val prefs = AppPreferences.getInstance(context)
-        if (!prefs.state.value.dynamicWallpaperEnabled) return
-
         val pendingResult = goAsync()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
             try {
-                WallpaperColorExtractor.extractFromSystemWallpaper(context)
+                WallpaperBlurHelper.refreshFromSystemWallpaper(context, force = true)
+                if (prefs.state.value.dynamicWallpaperEnabled) {
+                    WallpaperColorExtractor.extractFromSystemWallpaper(context)
+                }
             } finally {
                 pendingResult.finish()
             }
