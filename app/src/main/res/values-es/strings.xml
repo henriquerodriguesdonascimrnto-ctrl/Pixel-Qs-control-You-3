@@ -75,6 +75,9 @@
     <string name="settings_dimensions_reset">Restaurar estándar</string>
     <string name="settings_opacity_label">Opacidad del fondo</string>
     <string name="settings_opacity_reset">Restaurar estándar</string>
+    <string name="settings_tile_opacity_title">Opacidad de atajos y brillo</string>
+    <string name="settings_tile_opacity_desc">Ajusta los atajos inactivos y el fondo vacío de la barra de brillo. Los activos siguen 100% sólidos.</string>
+    <string name="settings_tile_opacity_reset">Predeterminado</string>
     <string name="settings_anim_speed_title">Velocidad de animaciones</string>
     <string name="settings_anim_speed_desc">Ajusta la respuesta al abrir, cerrar y expandir el Centro</string>
     <string name="anim_speed_standard">Estándar (60 FPS)</string>

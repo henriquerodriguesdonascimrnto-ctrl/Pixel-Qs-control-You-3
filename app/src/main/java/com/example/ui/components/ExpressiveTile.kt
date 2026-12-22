@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.LocalTileInactiveOpacity
 import com.example.ui.theme.PixelQsThemeTokens
 
 private val FastExpressiveTween = tween<Float>(durationMillis = 160, easing = FastOutSlowInEasing)
@@ -93,8 +94,10 @@ fun ExpressiveLargeTile(
     val iconSize = (height * 0.34f).coerceIn(20.dp, 26.dp)
     val horizPad = (height * 0.22f).coerceIn(12.dp, 18.dp)
 
+    val inactiveOpacity = LocalTileInactiveOpacity.current
     val containerColor by animateColorAsState(
-        targetValue = if (active) tokens.tileActive else tokens.overlayTileInactive,
+        targetValue = if (active) tokens.tileActive.copy(alpha = 1f)
+        else tokens.overlayTileInactive.copy(alpha = inactiveOpacity),
         animationSpec = FastColorTween,
         label = "tile_bg_large"
     )
@@ -222,8 +225,10 @@ fun ExpressiveSmallTile(
     )
     val iconSize = (height * 0.36f).coerceIn(20.dp, 28.dp)
 
+    val inactiveOpacity = LocalTileInactiveOpacity.current
     val containerColor by animateColorAsState(
-        targetValue = if (active) tokens.tileActive else tokens.overlayTileInactive,
+        targetValue = if (active) tokens.tileActive.copy(alpha = 1f)
+        else tokens.overlayTileInactive.copy(alpha = inactiveOpacity),
         animationSpec = FastColorTween,
         label = "tile_bg_small"
     )

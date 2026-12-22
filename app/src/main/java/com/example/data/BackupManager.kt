@@ -102,6 +102,13 @@ object BackupManager {
                     AppPreferences.MAX_PANEL_OPACITY
                 ).toDouble()
             )
+            put(
+                "tileInactiveOpacity",
+                snapshot.tileInactiveOpacity.coerceIn(
+                    AppPreferences.MIN_TILE_INACTIVE_OPACITY,
+                    AppPreferences.MAX_TILE_INACTIVE_OPACITY
+                ).toDouble()
+            )
             put("animationSpeed", snapshot.animationSpeed.name)
             put("holidayDecorationsEnabled", snapshot.holidayDecorationsEnabled)
             if (snapshot.userName.isNotBlank()) put("userName", snapshot.userName.trim().take(28))
@@ -133,6 +140,7 @@ object BackupManager {
                 "tileHeightDp",
                 "brightnessHeightDp",
                 "panelOpacity",
+                "tileInactiveOpacity",
                 "animationSpeed",
                 "tileLayout",
                 "themeMode",
@@ -177,6 +185,18 @@ object BackupManager {
                 }
             } else fallback.panelOpacity
 
+            val tileInactiveOpacity = if (root.has("tileInactiveOpacity")) {
+                val parsedDouble = root.optDouble("tileInactiveOpacity", fallback.tileInactiveOpacity.toDouble())
+                if (parsedDouble.isFinite()) {
+                    parsedDouble.toFloat().coerceIn(
+                        AppPreferences.MIN_TILE_INACTIVE_OPACITY,
+                        AppPreferences.MAX_TILE_INACTIVE_OPACITY
+                    )
+                } else {
+                    fallback.tileInactiveOpacity
+                }
+            } else fallback.tileInactiveOpacity
+
             val parsedLayout = parseTileLayout(root.optJSONArray("tileLayout")) ?: fallback.tileLayout
 
             fallback.copy(
@@ -197,6 +217,7 @@ object BackupManager {
                 tileHeightDp = tileHeight,
                 brightnessHeightDp = brightnessHeight,
                 panelOpacity = panelOpacity,
+                tileInactiveOpacity = tileInactiveOpacity,
                 animationSpeed = animationSpeed,
                 showTriggerGuide = if (root.has("showTriggerGuide")) {
                     root.optBoolean("showTriggerGuide", fallback.showTriggerGuide)

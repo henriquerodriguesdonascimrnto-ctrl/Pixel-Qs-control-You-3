@@ -219,7 +219,8 @@ class MainActivity : ComponentActivity() {
                     PixelQsTheme(
                         palette = palette,
                         darkTheme = darkTheme,
-                        amoledDeepBlack = prefs.amoledDeepBlack
+                        amoledDeepBlack = prefs.amoledDeepBlack,
+                        tileInactiveOpacity = prefs.tileInactiveOpacity
                     ) {
                         val tokens = PixelQsThemeTokens.current
 
@@ -335,6 +336,12 @@ class MainActivity : ComponentActivity() {
                                                 },
                                                 onResetPanelOpacity = {
                                                     viewModel.resetPanelOpacity()
+                                                },
+                                                onChangeTileInactiveOpacity = {
+                                                    viewModel.setTileInactiveOpacity(it)
+                                                },
+                                                onResetTileInactiveOpacity = {
+                                                    viewModel.resetTileInactiveOpacity()
                                                 },
                                                 onChangeAnimationSpeed = {
                                                     viewModel.setAnimationSpeed(it)

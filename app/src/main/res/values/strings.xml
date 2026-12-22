@@ -75,6 +75,9 @@
     <string name="settings_dimensions_reset">Reset default</string>
     <string name="settings_opacity_label">Background opacity</string>
     <string name="settings_opacity_reset">Restore default</string>
+    <string name="settings_tile_opacity_title">Shortcut &amp; brightness opacity</string>
+    <string name="settings_tile_opacity_desc">Applies to inactive tiles and the empty brightness bar track. Active items stay 100% solid.</string>
+    <string name="settings_tile_opacity_reset">Default</string>
     <string name="settings_anim_speed_title">Animation speed</string>
     <string name="settings_anim_speed_desc">Tune Control Center open, close, and expand responsiveness</string>
     <string name="anim_speed_standard">Standard (60 FPS)</string>
