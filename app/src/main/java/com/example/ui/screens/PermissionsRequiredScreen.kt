@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -51,7 +54,8 @@ import com.example.ui.theme.PixelQsThemeTokens
  * Fullscreen M3 Expressive permissions gate.
  * Shown automatically whenever at least one of the 4 required permissions is missing
  * (Overlay, Modify System Settings, Notification Access, Accessibility).
- * Disappears automatically once all 4 are granted.
+ * Uses systemBars Top+Horizontal insets (never IME) + weight(1f) full-height scrolling
+ * list so all 4 cards remain completely visible without clipping on Android 10+.
  */
 @Composable
 fun PermissionsRequiredScreen(
@@ -75,95 +79,116 @@ fun PermissionsRequiredScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .windowInsetsPadding(
+                    WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                )
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // Fixed top header
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 18.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(tokens.tileActive),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = tokens.onTileActive,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(tokens.tileActive),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = tokens.onTileActive,
+                            modifier = Modifier.size(27.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(tokens.secondaryContainer)
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                            .testTag("perms_remaining_badge")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.perms_remaining_fmt, remaining),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.textPrimary
+                        )
+                    }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(tokens.secondaryContainer)
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                        .testTag("perms_remaining_badge")
-                ) {
-                    Text(
-                        text = stringResource(R.string.perms_remaining_fmt, remaining),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = tokens.textPrimary
-                    )
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Text(
+                    text = stringResource(R.string.perms_screen_title),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.perms_screen_subtitle, 4),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.textSecondary
+                )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            // Scrollable full-height list occupying 100% of remaining viewport
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                RequiredPermissionCard(
+                    icon = Icons.Rounded.Layers,
+                    title = stringResource(R.string.perm_overlay_title),
+                    subtitle = stringResource(R.string.perm_overlay_desc),
+                    granted = permissions.overlayGranted,
+                    onClick = onGrantOverlay,
+                    testTag = "perm_overlay_row"
+                )
+                RequiredPermissionCard(
+                    icon = Icons.Rounded.Tune,
+                    title = stringResource(R.string.perm_write_title),
+                    subtitle = stringResource(R.string.perm_write_desc),
+                    granted = permissions.writeSettingsGranted,
+                    onClick = onGrantWriteSettings,
+                    testTag = "perm_write_settings_row"
+                )
+                RequiredPermissionCard(
+                    icon = Icons.Rounded.Notifications,
+                    title = stringResource(R.string.perm_notif_title),
+                    subtitle = stringResource(R.string.perm_notif_desc),
+                    granted = permissions.notificationListenerGranted,
+                    onClick = onGrantNotifications,
+                    testTag = "perm_notifications_row"
+                )
+                RequiredPermissionCard(
+                    icon = Icons.Rounded.AccessibilityNew,
+                    title = stringResource(R.string.perm_access_title),
+                    subtitle = stringResource(R.string.perm_access_desc),
+                    granted = permissions.accessibilityGranted,
+                    onClick = onGrantAccessibility,
+                    testTag = "perm_accessibility_row"
+                )
 
-            Text(
-                text = stringResource(R.string.perms_screen_title),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = tokens.textPrimary
-            )
-            Text(
-                text = stringResource(R.string.perms_screen_subtitle, 4),
-                style = MaterialTheme.typography.bodyLarge,
-                color = tokens.textSecondary
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            RequiredPermissionCard(
-                icon = Icons.Rounded.Layers,
-                title = stringResource(R.string.perm_overlay_title),
-                subtitle = stringResource(R.string.perm_overlay_desc),
-                granted = permissions.overlayGranted,
-                onClick = onGrantOverlay,
-                testTag = "perm_overlay_row"
-            )
-            RequiredPermissionCard(
-                icon = Icons.Rounded.Tune,
-                title = stringResource(R.string.perm_write_title),
-                subtitle = stringResource(R.string.perm_write_desc),
-                granted = permissions.writeSettingsGranted,
-                onClick = onGrantWriteSettings,
-                testTag = "perm_write_settings_row"
-            )
-            RequiredPermissionCard(
-                icon = Icons.Rounded.Notifications,
-                title = stringResource(R.string.perm_notif_title),
-                subtitle = stringResource(R.string.perm_notif_desc),
-                granted = permissions.notificationListenerGranted,
-                onClick = onGrantNotifications,
-                testTag = "perm_notifications_row"
-            )
-            RequiredPermissionCard(
-                icon = Icons.Rounded.AccessibilityNew,
-                title = stringResource(R.string.perm_access_title),
-                subtitle = stringResource(R.string.perm_access_desc),
-                granted = permissions.accessibilityGranted,
-                onClick = onGrantAccessibility,
-                testTag = "perm_accessibility_row"
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .height(24.dp)
+                )
+            }
         }
     }
 }
@@ -182,18 +207,18 @@ private fun RequiredPermissionCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 76.dp)
+            .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(tokens.surfaceCard)
             .testTag(testTag)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .size(44.dp)
+                .clip(RoundedCornerShape(15.dp))
                 .background(if (granted) tokens.tileActive else tokens.tileInactive),
             contentAlignment = Alignment.Center
         ) {
@@ -201,10 +226,10 @@ private fun RequiredPermissionCard(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (granted) tokens.onTileActive else tokens.onTileInactive,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -214,18 +239,18 @@ private fun RequiredPermissionCard(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = tokens.textSecondary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Icon(
             imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
             contentDescription = stringResource(if (granted) R.string.perm_granted_cd else R.string.perm_pending_cd),
             tint = if (granted) tokens.accentPrimary else tokens.textSecondary,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(22.dp)
         )
         if (!granted) {
             Icon(

@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -127,110 +129,136 @@ fun NotificationsSection(
             }
         }
 
-        // NO top "Notifications (X)" header — clean Pixel Android 16 QPR1 stream
-        when {
-            !hasListenerAccess -> {
-                Box(modifier = headerModifier) {
-                    SolidEmptyNotificationCard(
-                        icon = Icons.Rounded.NotificationsOff,
-                        title = stringResource(R.string.notif_access_off_title),
-                        subtitle = stringResource(R.string.notif_access_off_desc),
-                        actionLabel = stringResource(R.string.notif_grant_button),
-                        onAction = onGrantAccess
-                    )
-                }
-            }
-            notifications.isEmpty() && !mediaState.isActive -> {
-                Box(modifier = headerModifier) {
-                    SolidEmptyNotificationCard(
-                        icon = Icons.Rounded.Notifications,
-                        title = stringResource(R.string.notif_empty_title),
-                        subtitle = stringResource(R.string.notif_empty_desc),
-                        actionLabel = null,
-                        onAction = null
-                    )
-                }
-            }
-            notifications.isNotEmpty() -> {
-                LazyColumn(
-                    state = listState,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = true)
-                        .let { mod ->
-                            if (nestedScrollConnection != null) mod.nestedScroll(nestedScrollConnection)
-                            else mod
-                        }
-                ) {
-                    items(items = notifications, key = { it.key }) { item ->
-                        SwipeableNotificationCard(
-                            item = item,
-                            onClick = { onNotificationClick(item) },
-                            onAction = { action -> onNotificationAction(item, action) },
-                            onSendReply = { action, text -> onSendInlineReply(item, action, text) },
-                            onDismiss = { onDismiss(item.key) }
+        // NO top "Notifications (X)" header — clean Pixel Android 16 QPR1 curved-arch frosted sheet
+        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        val sheetFill = if (tokens.isDark) {
+            Color(0xFF141418).copy(alpha = 0.42f)
+        } else {
+            Color.White.copy(alpha = 0.45f)
+        }
+        val sheetBorderColor = if (tokens.isDark) {
+            Color.White.copy(alpha = 0.09f)
+        } else {
+            Color.White.copy(alpha = 0.58f)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = true)
+                .clip(sheetShape)
+                .background(sheetFill)
+                .border(
+                    width = 1.dp,
+                    color = sheetBorderColor,
+                    shape = sheetShape
+                )
+                .padding(horizontal = 10.dp, vertical = 12.dp)
+                .testTag("notifications_arch_sheet")
+        ) {
+            when {
+                !hasListenerAccess -> {
+                    Box(modifier = headerModifier) {
+                        SolidEmptyNotificationCard(
+                            icon = Icons.Rounded.NotificationsOff,
+                            title = stringResource(R.string.notif_access_off_title),
+                            subtitle = stringResource(R.string.notif_access_off_desc),
+                            actionLabel = stringResource(R.string.notif_grant_button),
+                            onAction = onGrantAccess
                         )
                     }
-
-                    // Bottom footer: [History circle]   [ Clear all wide pill ]   [Settings circle]
-                    item(key = "notif_bottom_actions") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.overlayTileInactive)
-                                    .testTag("notif_history_button")
-                                    .clickable(onClick = onOpenHistory),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = stringResource(R.string.notif_history_cd),
-                                    tint = tokens.overlayOnTileInactive,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                }
+                notifications.isEmpty() && !mediaState.isActive -> {
+                    Box(modifier = headerModifier) {
+                        SolidEmptyNotificationCard(
+                            icon = Icons.Rounded.Notifications,
+                            title = stringResource(R.string.notif_empty_title),
+                            subtitle = stringResource(R.string.notif_empty_desc),
+                            actionLabel = null,
+                            onAction = null
+                        )
+                    }
+                }
+                notifications.isNotEmpty() -> {
+                    LazyColumn(
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .let { mod ->
+                                if (nestedScrollConnection != null) mod.nestedScroll(nestedScrollConnection)
+                                else mod
                             }
+                    ) {
+                        items(items = notifications, key = { it.key }) { item ->
+                            SwipeableNotificationCard(
+                                item = item,
+                                onClick = { onNotificationClick(item) },
+                                onAction = { action -> onNotificationAction(item, action) },
+                                onSendReply = { action, text -> onSendInlineReply(item, action, text) },
+                                onDismiss = { onDismiss(item.key) }
+                            )
+                        }
 
-                            Box(
+                        // Bottom footer: [History circle]   [ Clear all wide pill ]   [Settings circle]
+                        item(key = "notif_bottom_actions") {
+                            Row(
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(tokens.overlayTileInactive)
-                                    .testTag("clear_all_notifications_button")
-                                    .clickable(onClick = onClearAll)
-                                    .padding(horizontal = 28.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = stringResource(R.string.notif_clear_all),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = tokens.overlayOnTileInactive
-                                )
-                            }
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.overlayTileInactive)
+                                        .testTag("notif_history_button")
+                                        .clickable(onClick = onOpenHistory),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.History,
+                                        contentDescription = stringResource(R.string.notif_history_cd),
+                                        tint = tokens.overlayOnTileInactive,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.overlayTileInactive)
-                                    .testTag("notif_settings_button")
-                                    .clickable(onClick = onOpenNotificationSettings),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = stringResource(R.string.notif_settings_cd),
-                                    tint = tokens.overlayOnTileInactive,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(tokens.overlayTileInactive)
+                                        .testTag("clear_all_notifications_button")
+                                        .clickable(onClick = onClearAll)
+                                        .padding(horizontal = 28.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.notif_clear_all),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = tokens.overlayOnTileInactive
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.overlayTileInactive)
+                                        .testTag("notif_settings_button")
+                                        .clickable(onClick = onOpenNotificationSettings),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = stringResource(R.string.notif_settings_cd),
+                                        tint = tokens.overlayOnTileInactive,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
