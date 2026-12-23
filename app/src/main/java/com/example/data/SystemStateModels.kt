@@ -219,6 +219,7 @@ data class AppPrefsSnapshot(
     val tileHeightDp: Int = 64,
     val brightnessHeightDp: Int = 40,
     val panelOpacity: Float = 0.88f,
+    val tileExpandStrength: Float = 0.12f,
     val animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     val showTriggerGuide: Boolean = false,
     val serviceEnabled: Boolean = false,

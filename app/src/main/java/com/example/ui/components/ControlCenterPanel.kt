@@ -257,6 +257,7 @@ fun ControlCenterOverlayHost(
     tileHeightDp: Int = AppPreferences.DEFAULT_TILE_HEIGHT_DP,
     brightnessHeightDp: Int = AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP,
     panelOpacity: Float = AppPreferences.DEFAULT_PANEL_OPACITY,
+    tileExpandStrength: Float = AppPreferences.DEFAULT_TILE_EXPAND_STRENGTH,
     animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     onRequestBluetoothPermission: (() -> Unit)? = null,
     onUpdateTileLayout: (List<TilePlacement>) -> Unit,
@@ -297,6 +298,7 @@ fun ControlCenterOverlayHost(
     var showPowerCard by remember { mutableStateOf(false) }
     var showNotificationHistoryModal by remember { mutableStateOf(false) }
     var pressedTileSlot by remember { mutableStateOf<PressedTileSlot?>(null) }
+    var tilePulseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val notificationHistory by PixelNotificationListener.notificationHistory.collectAsState()
 
     val notificationsListState = rememberLazyListState()
@@ -323,6 +325,8 @@ fun ControlCenterOverlayHost(
             editingTile = null
             showPowerCard = false
             showNotificationHistoryModal = false
+            tilePulseJob?.cancel()
+            tilePulseJob = null
             pressedTileSlot = null
             val targetStage = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
             dragStartStage = if (initialStage >= 2) 2 else 1
@@ -832,27 +836,31 @@ fun ControlCenterOverlayHost(
 
                                         // Anchored M3E weight distribution: sum of weights is strictly invariant
                                         // so the row's left & right outer edges never leave screen margins.
+                                        val safeExpand = tileExpandStrength.coerceIn(
+                                            AppPreferences.MIN_TILE_EXPAND_STRENGTH,
+                                            AppPreferences.MAX_TILE_EXPAND_STRENGTH
+                                        )
                                         val targetWeights = baseWeights.toMutableList()
                                         if (pressedIdx != null) {
                                             val lastIdx = rowItems.lastIndex
                                             when (pressedIdx) {
                                                 0 -> {
                                                     // Leftmost tile: left edge pinned, expands only right into index 1
-                                                    val d = 0.28f.coerceAtMost(baseWeights[1] * 0.28f)
+                                                    val d = safeExpand.coerceAtMost(baseWeights[1] * 0.45f)
                                                     targetWeights[0] = baseWeights[0] + d
                                                     targetWeights[1] = baseWeights[1] - d
                                                 }
                                                 lastIdx -> {
                                                     // Rightmost tile: right edge pinned, expands only left into index lastIdx - 1
                                                     val prevIdx = lastIdx - 1
-                                                    val d = 0.28f.coerceAtMost(baseWeights[prevIdx] * 0.28f)
+                                                    val d = safeExpand.coerceAtMost(baseWeights[prevIdx] * 0.45f)
                                                     targetWeights[lastIdx] = baseWeights[lastIdx] + d
                                                     targetWeights[prevIdx] = baseWeights[prevIdx] - d
                                                 }
                                                 else -> {
                                                     // Middle tile: expands symmetrically into immediate left & right neighbors only
-                                                    val dL = 0.18f.coerceAtMost(baseWeights[pressedIdx - 1] * 0.24f)
-                                                    val dR = 0.18f.coerceAtMost(baseWeights[pressedIdx + 1] * 0.24f)
+                                                    val dL = (safeExpand * 0.65f).coerceAtMost(baseWeights[pressedIdx - 1] * 0.35f)
+                                                    val dR = (safeExpand * 0.65f).coerceAtMost(baseWeights[pressedIdx + 1] * 0.35f)
                                                     targetWeights[pressedIdx] = baseWeights[pressedIdx] + dL + dR
                                                     targetWeights[pressedIdx - 1] = baseWeights[pressedIdx - 1] - dL
                                                     targetWeights[pressedIdx + 1] = baseWeights[pressedIdx + 1] - dR
@@ -878,13 +886,18 @@ fun ControlCenterOverlayHost(
 
                                                 val onPressChanged: (Boolean) -> Unit = { pressed ->
                                                     if (pressed) {
+                                                        tilePulseJob?.cancel()
+                                                        tilePulseJob = null
                                                         pressedTileSlot = PressedTileSlot(
                                                             page = page,
                                                             row = rowIdx,
                                                             itemIndex = itemIdx,
                                                             tileId = placement.id
                                                         )
-                                                    } else if (pressedTileSlot?.tileId == placement.id && pressedTileSlot?.page == page) {
+                                                    } else if (tilePulseJob?.isActive != true &&
+                                                        pressedTileSlot?.tileId == placement.id &&
+                                                        pressedTileSlot?.page == page
+                                                    ) {
                                                         pressedTileSlot = null
                                                     }
                                                 }
@@ -899,8 +912,28 @@ fun ControlCenterOverlayHost(
                                                     onRequestBluetoothPermission = onRequestBluetoothPermission
                                                 )
                                                 val onTileClick = {
-                                                    if (editMode) editingTile = placement
-                                                    else spec.onClick()
+                                                    if (editMode) {
+                                                        editingTile = placement
+                                                    } else {
+                                                        // Guarantee crisp expansion pulse on quick taps even inside
+                                                        // HorizontalPager in Stage 2 (where tap indication is delayed 100ms)
+                                                        tilePulseJob?.cancel()
+                                                        pressedTileSlot = PressedTileSlot(
+                                                            page = page,
+                                                            row = rowIdx,
+                                                            itemIndex = itemIdx,
+                                                            tileId = placement.id
+                                                        )
+                                                        tilePulseJob = scope.launch {
+                                                            delay(150L)
+                                                            if (pressedTileSlot?.tileId == placement.id &&
+                                                                pressedTileSlot?.page == page
+                                                            ) {
+                                                                pressedTileSlot = null
+                                                            }
+                                                        }
+                                                        spec.onClick()
+                                                    }
                                                 }
                                                 val onTileLongClick: (() -> Unit)? =
                                                     if (editMode) null else spec.onLongClick

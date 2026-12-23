@@ -75,6 +75,8 @@
     <string name="settings_dimensions_reset">Restaurar estándar</string>
     <string name="settings_opacity_label">Opacidad del fondo</string>
     <string name="settings_opacity_reset">Restaurar estándar</string>
+    <string name="settings_tile_expand_label">Intensidad de expansión de accesos</string>
+    <string name="settings_tile_expand_desc">Calibración temporal (0.05 a 0.50) para probar la expansión al tocar</string>
     <string name="settings_anim_speed_title">Velocidad de animaciones</string>
     <string name="settings_anim_speed_desc">Ajusta la respuesta al abrir, cerrar y expandir el Centro</string>
     <string name="anim_speed_standard">Estándar (60 FPS)</string>

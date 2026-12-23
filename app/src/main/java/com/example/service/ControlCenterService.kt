@@ -628,6 +628,7 @@ class ControlCenterService : Service() {
                             tileHeightDp = snap.tileHeightDp,
                             brightnessHeightDp = snap.brightnessHeightDp,
                             panelOpacity = snap.panelOpacity,
+                            tileExpandStrength = snap.tileExpandStrength,
                             animationSpeed = snap.animationSpeed,
                             onRequestBluetoothPermission = {
                                 hidePanel(immediate = true)

@@ -75,6 +75,8 @@
     <string name="settings_dimensions_reset">Reset default</string>
     <string name="settings_opacity_label">Background opacity</string>
     <string name="settings_opacity_reset">Restore default</string>
+    <string name="settings_tile_expand_label">Tile expansion strength</string>
+    <string name="settings_tile_expand_desc">Temporary calibration (0.05 to 0.50) for testing tile press expansion</string>
     <string name="settings_anim_speed_title">Animation speed</string>
     <string name="settings_anim_speed_desc">Tune Control Center open, close, and expand responsiveness</string>
     <string name="anim_speed_standard">Standard (60 FPS)</string>

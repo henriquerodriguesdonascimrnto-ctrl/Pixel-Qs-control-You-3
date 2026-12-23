@@ -158,6 +158,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         prefs.resetPanelOpacity()
     }
 
+    fun setTileExpandStrength(strength: Float) {
+        prefs.setTileExpandStrength(strength)
+    }
+
+    fun resetTileExpandStrength() {
+        prefs.resetTileExpandStrength()
+    }
+
     fun setAnimationSpeed(speed: AnimationSpeed) {
         prefs.setAnimationSpeed(speed)
     }

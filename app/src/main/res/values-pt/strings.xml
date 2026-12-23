@@ -75,6 +75,8 @@
     <string name="settings_dimensions_reset">Restaurar padrão</string>
     <string name="settings_opacity_label">Opacidade do fundo</string>
     <string name="settings_opacity_reset">Restaurar Padrão</string>
+    <string name="settings_tile_expand_label">Intensidade da expansão dos atalhos</string>
+    <string name="settings_tile_expand_desc">Calibração temporária (0.05 a 0.50) para testar a expansão ao tocar</string>
     <string name="settings_anim_speed_title">Velocidade das Animações</string>
     <string name="settings_anim_speed_desc">Ajuste a fluidez ao abrir, fechar e expandir a Central</string>
     <string name="anim_speed_standard">Padrão (60 FPS)</string>
