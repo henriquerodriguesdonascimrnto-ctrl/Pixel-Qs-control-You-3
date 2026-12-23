@@ -529,6 +529,8 @@ class SystemController private constructor(context: Context) {
         }, delayMs)
     }
 
+    fun canTriggerPowerDialog(): Boolean = PixelAccessibilityService.instance != null
+
     fun triggerPowerDialog(): Boolean {
         hapticTick()
         val service = PixelAccessibilityService.instance
@@ -536,6 +538,14 @@ class SystemController private constructor(context: Context) {
             return service.performPowerDialog()
         }
         return false
+    }
+
+    fun triggerPowerDialogDelayed(delayMs: Long = 150L) {
+        hapticTick()
+        val service = PixelAccessibilityService.instance ?: return
+        Handler(Looper.getMainLooper()).postDelayed({
+            runCatching { service.performPowerDialog() }
+        }, delayMs)
     }
 
     fun hapticTick() {

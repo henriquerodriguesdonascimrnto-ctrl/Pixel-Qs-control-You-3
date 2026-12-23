@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Pixel Qs control You 3</string>
     <string name="app_subtitle">Central em 2 estágios • Material 3 Expressive</string>
-    <string name="splash_version">v4.0</string>
+    <string name="splash_version">V4. 1</string>
     <string name="badge_new">NOVO</string>
     <string name="splash_holiday_greeting">Boas Festas! 🎄✨</string>
 
@@ -133,6 +133,9 @@
     <string name="notif_expand_cd">Expandir notificação</string>
     <string name="notif_collapse_cd">Recolher notificação</string>
     <string name="notif_history_cd">Histórico de notificações</string>
+    <string name="notif_history_title">Histórico de notificações</string>
+    <string name="notif_history_empty">Nenhuma notificação recente registrada nesta sessão ainda.</string>
+    <string name="notif_history_clear">Limpar histórico</string>
     <string name="notif_settings_cd">Configurações de notificação</string>
     <string name="notif_reply_placeholder">Escrever resposta…</string>
     <string name="notif_send_reply_cd">Enviar resposta</string>

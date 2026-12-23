@@ -413,6 +413,27 @@ class PixelNotificationListener : NotificationListenerService() {
                 lastSignature = sig
                 _notifications.value = list
             }
+            if (list.isNotEmpty()) {
+                recordIntoHistory(list)
+            }
+        }
+    }
+
+    private fun recordIntoHistory(items: List<NotificationItem>) {
+        synchronized(historyLock) {
+            val merged = LinkedHashMap<String, NotificationItem>()
+            for (item in items) {
+                merged["${item.key}|${item.postTime}"] = item
+            }
+            for (existing in _notificationHistory.value) {
+                val id = "${existing.key}|${existing.postTime}"
+                if (!merged.containsKey(id)) {
+                    merged[id] = existing
+                }
+            }
+            _notificationHistory.value = merged.values
+                .sortedByDescending { it.postTime }
+                .take(MAX_HISTORY_ITEMS)
         }
     }
 
@@ -532,12 +553,24 @@ class PixelNotificationListener : NotificationListenerService() {
         )
         private const val STALE_PAUSED_THRESHOLD_MS = 25L * 60L * 1000L
 
+        private const val MAX_HISTORY_ITEMS = 40
+        private val historyLock = Any()
+
         @Volatile
         var instance: PixelNotificationListener? = null
             private set
 
         private val _notifications = MutableStateFlow<List<NotificationItem>>(emptyList())
         val notifications: StateFlow<List<NotificationItem>> = _notifications.asStateFlow()
+
+        private val _notificationHistory = MutableStateFlow<List<NotificationItem>>(emptyList())
+        val notificationHistory: StateFlow<List<NotificationItem>> = _notificationHistory.asStateFlow()
+
+        fun clearNotificationHistory() {
+            synchronized(historyLock) {
+                _notificationHistory.value = emptyList()
+            }
+        }
 
         private val _mediaState = MutableStateFlow(MediaPlaybackState(isActive = false))
         val mediaState: StateFlow<MediaPlaybackState> = _mediaState.asStateFlow()
@@ -648,10 +681,34 @@ class PixelNotificationListener : NotificationListenerService() {
             }.getOrDefault(false)
         }
 
+        fun canOpenNativeNotificationHistory(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+            return runCatching {
+                val intent = Intent("android.settings.NOTIFICATION_HISTORY").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                intent.resolveActivity(context.packageManager) != null
+            }.getOrDefault(false)
+        }
+
+        fun tryOpenNativeNotificationHistory(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+            return runCatching {
+                val intent = Intent("android.settings.NOTIFICATION_HISTORY").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.resolveActivity(context.packageManager) != null) {
+                    context.startActivity(intent)
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+        }
+
         fun openNotificationHistory(context: Context) {
-            val historyIntent = Intent("android.settings.NOTIFICATION_HISTORY")
-            if (!PermissionHelper.safeStart(context, historyIntent)) {
-                PermissionHelper.safeStart(context, Intent("android.settings.NOTIFICATION_SETTINGS"))
+            if (!tryOpenNativeNotificationHistory(context)) {
+                // Intentionally no redirect to general notification settings here so callers can show internal modal
             }
         }
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +77,9 @@ fun ExpressiveSplashScreen(
     val blobOuter = tokens.tileActive
     val blobMid = tokens.secondaryContainer
     val blobAccent = tokens.accentPrimary
+    val greetingContrastColor = remember(blobOuter) {
+        if (blobOuter.luminance() > 0.45f) Color(0xFF1A1C1E) else Color.White
+    }
 
     val t = timeline.value
     val activeStageIndex = ((t * 5f).toInt()).coerceIn(0, 4)
@@ -189,7 +193,7 @@ fun ExpressiveSplashScreen(
                 Text(
                     text = stringResource(R.string.splash_holiday_greeting),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = tokens.accentPrimary,
+                    color = greetingContrastColor,
                     modifier = Modifier
                         .graphicsLayer {
                             alpha = titleAlpha

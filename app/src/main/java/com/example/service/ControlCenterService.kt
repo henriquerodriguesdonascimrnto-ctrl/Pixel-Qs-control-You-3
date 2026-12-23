@@ -308,8 +308,8 @@ class ControlCenterService : Service() {
         var startY = 0f
         var opened = false
         setOnTouchListener { _, event ->
-            // Block trigger while panel is open, closing, in cooldown, or on lock screen / screen off
-            if (isPanelOpen || isClosing || isInCloseCooldown() || isKeyguardLockedOrScreenOff(this@ControlCenterService)) {
+            // Allow pulling on the Lock Screen; only ignore while open, closing, in cooldown, or screen physically off
+            if (isPanelOpen || isClosing || isInCloseCooldown() || isScreenOff(this@ControlCenterService)) {
                 opened = false
                 return@setOnTouchListener false
             }
@@ -357,14 +357,18 @@ class ControlCenterService : Service() {
             else -> @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        @Suppress("DEPRECATION")
+        val handleFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+
         return WindowManager.LayoutParams(
             widthPx,
             heightPx,
             windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            handleFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -478,11 +482,12 @@ class ControlCenterService : Service() {
 
     fun openStageOne(dismissNative: Boolean = true) {
         mainHandler.post {
-            if (isPanelOpen || isClosing || isInCloseCooldown() || isKeyguardLockedOrScreenOff(this)) {
+            if (isPanelOpen || isClosing || isInCloseCooldown() || isScreenOff(this)) {
                 return@post
             }
             markTriggerActivated()
-            if (dismissNative && prefs.state.value.blockSystemShade) {
+            val isLocked = isKeyguardLocked(this)
+            if (dismissNative && !isLocked && prefs.state.value.blockSystemShade) {
                 systemController.dismissNativeShade()
             }
             showPanel()
@@ -538,12 +543,14 @@ class ControlCenterService : Service() {
             WindowManager.LayoutParams.FLAG_FULLSCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
         } else {
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
         }
 
         return WindowManager.LayoutParams(
@@ -886,16 +893,22 @@ class ControlCenterService : Service() {
         fun isInCloseCooldown(): Boolean =
             System.currentTimeMillis() - lastCloseMillis < CLOSE_DEBOUNCE_MS
 
-        fun isKeyguardLockedOrScreenOff(context: Context): Boolean {
+        fun isScreenOff(context: Context): Boolean {
             val pm = runCatching {
                 context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             }.getOrNull()
-            if (pm != null && !pm.isInteractive) return true
+            return pm != null && !pm.isInteractive
+        }
+
+        fun isKeyguardLocked(context: Context): Boolean {
             val km = runCatching {
                 context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             }.getOrNull()
             return km?.isKeyguardLocked == true
         }
+
+        fun isKeyguardLockedOrScreenOff(context: Context): Boolean =
+            isScreenOff(context) || isKeyguardLocked(context)
 
         fun onAccessibilityStateChanged() {
             instance?.reattachHandleForAccessibilityChange()

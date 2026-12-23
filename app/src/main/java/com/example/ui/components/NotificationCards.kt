@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +89,7 @@ fun NotificationsSection(
     notifications: List<NotificationItem>,
     mediaState: MediaPlaybackState = MediaPlaybackState(isActive = false),
     hasListenerAccess: Boolean,
+    isPanelVisible: Boolean = true,
     nestedScrollConnection: NestedScrollConnection? = null,
     listState: LazyListState = rememberLazyListState(),
     onNotificationClick: (NotificationItem) -> Unit,
@@ -122,6 +126,7 @@ fun NotificationsSection(
             ) {
                 SwipeableMediaPlayerCard(
                     media = mediaState,
+                    isPanelVisible = isPanelVisible,
                     onPlayPause = onMediaPlayPause,
                     onPrevious = onMediaPrevious,
                     onNext = onMediaNext,
@@ -506,12 +511,19 @@ private fun SwipeableNotificationCard(
                 }
 
                 // Flat horizontal pill expand/collapse (^ / v) button matching Android 16 QPR1
+                val expandInteraction = remember { MutableInteractionSource() }
+                val isExpandPressed by expandInteraction.collectIsPressedAsState()
+                val expandScale by animateFloatAsState(
+                    targetValue = if (isExpandPressed) 0.88f else 1f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 400f),
+                    label = "notif_expand_spring"
+                )
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("notif_expand_button_${item.packageName}")
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = expandInteraction,
                             indication = ripple(bounded = false, radius = 22.dp),
                             role = Role.Button,
                             onClick = {
@@ -524,6 +536,10 @@ private fun SwipeableNotificationCard(
                     Box(
                         modifier = Modifier
                             .padding(top = 2.dp)
+                            .graphicsLayer {
+                                scaleX = expandScale
+                                scaleY = expandScale
+                            }
                             .size(width = 34.dp, height = 22.dp)
                             .clip(CircleShape)
                             .background(tokens.overlayOnTileInactive.copy(alpha = 0.12f)),

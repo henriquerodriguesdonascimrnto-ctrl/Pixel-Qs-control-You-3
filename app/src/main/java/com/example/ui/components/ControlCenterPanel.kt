@@ -133,6 +133,14 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
+private data class PressedTileSlot(
+    val page: Int,
+    val row: Int,
+    val colStart: Int,
+    val colEnd: Int,
+    val tileId: TileId
+)
+
 private data class ResolvedTileSpec(
     val title: String,
     val subtitle: String,
@@ -285,6 +293,9 @@ fun ControlCenterOverlayHost(
     var editingTile by remember { mutableStateOf<TilePlacement?>(null) }
     var showFeedbackMessage by remember { mutableStateOf<String?>(null) }
     var showPowerCard by remember { mutableStateOf(false) }
+    var showNotificationHistoryModal by remember { mutableStateOf(false) }
+    var pressedTileSlot by remember { mutableStateOf<PressedTileSlot?>(null) }
+    val notificationHistory by PixelNotificationListener.notificationHistory.collectAsState()
 
     val notificationsListState = rememberLazyListState()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
@@ -309,6 +320,8 @@ fun ControlCenterOverlayHost(
             editMode = false
             editingTile = null
             showPowerCard = false
+            showNotificationHistoryModal = false
+            pressedTileSlot = null
             val targetStage = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
             dragStartStage = if (initialStage >= 2) 2 else 1
             panelProgress.snapTo(targetStage)
@@ -382,7 +395,7 @@ fun ControlCenterOverlayHost(
     }
 
     fun applyPanelDrag(deltaY: Float) {
-        if (isClosing || editMode || editingTile != null || showPowerCard) return
+        if (isClosing || editMode || editingTile != null || showPowerCard || showNotificationHistoryModal) return
         if (!isDragging) beginPanelDrag()
         dragTotalY += deltaY
         val cur = panelProgress.value
@@ -453,7 +466,7 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !isClosing
+    val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !showNotificationHistoryModal && !isClosing
     val showNotificationsInteractive by remember {
         derivedStateOf { panelProgress.value < 1.55f }
     }
@@ -807,13 +820,52 @@ fun ControlCenterOverlayHost(
                                         )
                                     }
                                 } else {
-                                    rows.forEach { rowItems ->
+                                    rows.forEachIndexed { rowIdx, rowItems ->
                                         val totalSpan = rowItems.sumOf { if (it.isLarge) 2 else 1 }
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
+                                            var cursorCol = 0
                                             rowItems.forEach { placement ->
+                                                val span = if (placement.isLarge) 2 else 1
+                                                val colStart = cursorCol
+                                                val colEnd = cursorCol + span - 1
+                                                cursorCol += span
+
+                                                val activePress = pressedTileSlot
+                                                var pushX = 0.dp
+                                                var pushY = 0.dp
+                                                var isNeighborPushed = false
+                                                if (activePress != null && activePress.page == page && activePress.tileId != placement.id) {
+                                                    if (rowIdx == activePress.row) {
+                                                        isNeighborPushed = true
+                                                        pushX = if (colEnd < activePress.colStart) (-5).dp
+                                                        else if (colStart > activePress.colEnd) 5.dp
+                                                        else 0.dp
+                                                    } else if (abs(rowIdx - activePress.row) == 1 &&
+                                                        colStart <= activePress.colEnd &&
+                                                        colEnd >= activePress.colStart
+                                                    ) {
+                                                        isNeighborPushed = true
+                                                        pushY = if (rowIdx < activePress.row) (-5).dp else 5.dp
+                                                    }
+                                                }
+
+                                                val onPressChanged: (Boolean) -> Unit = { pressed ->
+                                                    if (pressed) {
+                                                        pressedTileSlot = PressedTileSlot(
+                                                            page = page,
+                                                            row = rowIdx,
+                                                            colStart = colStart,
+                                                            colEnd = colEnd,
+                                                            tileId = placement.id
+                                                        )
+                                                    } else if (pressedTileSlot?.tileId == placement.id && pressedTileSlot?.page == page) {
+                                                        pressedTileSlot = null
+                                                    }
+                                                }
+
                                                 val spec = resolveTileSpec(
                                                     id = placement.id,
                                                     systemStatus = systemStatus,
@@ -841,6 +893,10 @@ fun ControlCenterOverlayHost(
                                                         onLongClick = onTileLongClick,
                                                         height = safeTileHeight.dp,
                                                         editMode = editMode,
+                                                        pushX = pushX,
+                                                        pushY = pushY,
+                                                        isNeighborPushed = isNeighborPushed,
+                                                        onPressChanged = onPressChanged,
                                                         modifier = Modifier.weight(weightVal),
                                                         testTag = "tile_${placement.id.name.lowercase()}"
                                                     )
@@ -853,6 +909,10 @@ fun ControlCenterOverlayHost(
                                                         onLongClick = onTileLongClick,
                                                         height = safeTileHeight.dp,
                                                         editMode = editMode,
+                                                        pushX = pushX,
+                                                        pushY = pushY,
+                                                        isNeighborPushed = isNeighborPushed,
+                                                        onPressChanged = onPressChanged,
                                                         modifier = Modifier.weight(weightVal),
                                                         testTag = "tile_${placement.id.name.lowercase()}"
                                                     )
@@ -983,6 +1043,7 @@ fun ControlCenterOverlayHost(
                         ) {
                             SwipeableMediaPlayerCard(
                                 media = mediaState,
+                                isPanelVisible = isPanelVisible,
                                 onPlayPause = { if (isExpandedEnough) PixelNotificationListener.toggleMediaPlayPause() },
                                 onPrevious = { if (isExpandedEnough) PixelNotificationListener.skipMediaPrevious() },
                                 onNext = { if (isExpandedEnough) PixelNotificationListener.skipMediaNext() },
@@ -1017,6 +1078,7 @@ fun ControlCenterOverlayHost(
                     notifications = notifications,
                     mediaState = mediaState,
                     hasListenerAccess = hasListenerAccess,
+                    isPanelVisible = isPanelVisible,
                     listState = notificationsListState,
                     nestedScrollConnection = if (showNotificationsInteractive) notificationsNestedScroll else null,
                     onNotificationClick = { item ->
@@ -1039,8 +1101,14 @@ fun ControlCenterOverlayHost(
                     },
                     onOpenHistory = {
                         if (showNotificationsInteractive) {
-                            onClose()
-                            PixelNotificationListener.openNotificationHistory(context)
+                            if (PixelNotificationListener.canOpenNativeNotificationHistory(context)) {
+                                closeDirectly()
+                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                    PixelNotificationListener.tryOpenNativeNotificationHistory(context)
+                                }, 120L)
+                            } else {
+                                showNotificationHistoryModal = true
+                            }
                         }
                     },
                     onOpenNotificationSettings = {
@@ -1169,8 +1237,13 @@ fun ControlCenterOverlayHost(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = {
-                        if (isExpandedEnough && !controller.triggerPowerDialog()) {
-                            showPowerCard = true
+                        if (isExpandedEnough) {
+                            if (controller.canTriggerPowerDialog()) {
+                                closeDirectly()
+                                controller.triggerPowerDialogDelayed(delayMs = 150L)
+                            } else {
+                                showPowerCard = true
+                            }
                         }
                     },
                     testTag = "footer_power_button"
@@ -1282,6 +1355,19 @@ fun ControlCenterOverlayHost(
             PowerActionOverlayCard(
                 onOpenAccessibility = { PermissionHelper.openAccessibilitySettings(context) },
                 onDismiss = { showPowerCard = false }
+            )
+        }
+
+        // Embedded universal Notification History modal (Android 10 or older / fallback)
+        AnimatedVisibility(
+            visible = showNotificationHistoryModal,
+            enter = fadeIn(tween(fadeDurationMs, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(fadeDurationMs, easing = FastOutSlowInEasing))
+        ) {
+            NotificationHistoryOverlayCard(
+                historyItems = notificationHistory,
+                onClearHistory = { PixelNotificationListener.clearNotificationHistory() },
+                onDismiss = { showNotificationHistoryModal = false }
             )
         }
     }

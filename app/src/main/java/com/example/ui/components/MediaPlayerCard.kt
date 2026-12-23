@@ -4,8 +4,10 @@ import android.os.SystemClock
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -13,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +99,7 @@ fun SwipeableMediaPlayerCard(
     onOpenOutput: () -> Unit,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit,
+    isPanelVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val mediaKey = "${media.packageName}|${media.title}|${media.artist}"
@@ -128,6 +133,7 @@ fun SwipeableMediaPlayerCard(
 
             DynamicMediaPlayerCard(
                 media = media,
+                isPanelVisible = isPanelVisible,
                 onPlayPause = onPlayPause,
                 onPrevious = onPrevious,
                 onNext = onNext,
@@ -154,6 +160,7 @@ fun DynamicMediaPlayerCard(
     onSeekTo: (Long) -> Unit,
     onOpenOutput: () -> Unit,
     onOpenApp: () -> Unit,
+    isPanelVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
@@ -176,8 +183,8 @@ fun DynamicMediaPlayerCard(
     }
     var isSeeking by remember { mutableStateOf(false) }
 
-    LaunchedEffect(media.isPlaying, media.positionMs, media.lastUpdateElapsedMs, media.durationMs, isSeeking) {
-        if (!media.isPlaying || isSeeking) {
+    LaunchedEffect(media.isPlaying, isPanelVisible, media.positionMs, media.lastUpdateElapsedMs, media.durationMs, isSeeking) {
+        if (!media.isPlaying || !isPanelVisible || isSeeking) {
             if (!isSeeking) currentPositionMs = media.positionMs
             return@LaunchedEffect
         }
@@ -332,13 +339,28 @@ fun DynamicMediaPlayerCard(
                     }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
+                val playInteraction = remember { MutableInteractionSource() }
+                val isPlayPressed by playInteraction.collectIsPressedAsState()
+                val playScale by animateFloatAsState(
+                    targetValue = if (isPlayPressed) 0.90f else 1f,
+                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 400f),
+                    label = "media_play_spring"
+                )
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .graphicsLayer {
+                            scaleX = playScale
+                            scaleY = playScale
+                        }
                         .size(width = 56.dp, height = 40.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(accentColor)
-                        .clickable(onClick = onPlayPause)
+                        .clickable(
+                            interactionSource = playInteraction,
+                            indication = null,
+                            onClick = onPlayPause
+                        )
                         .testTag("media_play_pause_button"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -373,7 +395,7 @@ fun DynamicMediaPlayerCard(
 
                 SquigglyProgressBar(
                     progress = progress,
-                    isPlaying = media.isPlaying,
+                    isPlaying = media.isPlaying && isPanelVisible,
                     activeColor = accentColor,
                     inactiveColor = Color.White.copy(alpha = 0.34f),
                     onSeekStart = { isSeeking = true },
