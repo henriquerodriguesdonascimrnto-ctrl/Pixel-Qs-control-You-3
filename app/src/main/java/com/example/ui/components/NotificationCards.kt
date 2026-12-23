@@ -122,7 +122,7 @@ fun NotificationsSection(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 SwipeableMediaPlayerCard(
                     media = mediaState,
@@ -158,7 +158,7 @@ fun NotificationsSection(
                 .weight(1f, fill = true)
                 .clip(sheetShape)
                 .background(sheetFill)
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 0.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 0.dp)
                 .testTag("notifications_arch_sheet")
         ) {
             when {

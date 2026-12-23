@@ -581,7 +581,7 @@ fun ControlCenterOverlayHost(
         AppPreferences.MIN_TILE_HEIGHT_DP,
         AppPreferences.MAX_TILE_HEIGHT_DP
     )
-    val rowGapDp = 10.dp
+    val rowGapDp = 6.dp
     val compactRowCount = minOf(2, maxOf(1, page0Rows.size))
     val compactGridHeightDp = remember(safeTileHeight, compactRowCount) {
         safeTileHeight.dp * compactRowCount + rowGapDp * (compactRowCount - 1)
@@ -660,7 +660,7 @@ fun ControlCenterOverlayHost(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp)
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
                         keys = "unified_header",
@@ -740,7 +740,7 @@ fun ControlCenterOverlayHost(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 12.dp)
                         .zIndex(1f)
                         .panelVerticalDragInterceptor(
                             enabled = gesturesEnabled,
@@ -874,7 +874,7 @@ fun ControlCenterOverlayHost(
                                         )
 
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             rowItems.forEachIndexed { itemIdx, placement ->
