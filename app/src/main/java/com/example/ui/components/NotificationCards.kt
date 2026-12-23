@@ -242,36 +242,40 @@ fun NotificationsSection(
                                     }
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("clear_all_notifications_button")
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = ripple(bounded = false, radius = 32.dp),
-                                            role = Role.Button,
-                                            onClick = onClearAll
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                if (notifications.size > 1) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(34.dp)
-                                            .clip(CircleShape)
-                                            .background(tokens.overlayTileInactive),
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("clear_all_notifications_button")
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = ripple(bounded = false, radius = 32.dp),
+                                                role = Role.Button,
+                                                onClick = onClearAll
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = stringResource(R.string.notif_clear_all),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = tokens.overlayOnTileInactive,
-                                            maxLines = 1
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(34.dp)
+                                                .clip(CircleShape)
+                                                .background(tokens.overlayTileInactive),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.notif_clear_all),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = tokens.overlayOnTileInactive,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
 
                                 Box(

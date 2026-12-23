@@ -3,6 +3,8 @@ package com.example.ui.components
 import android.os.SystemClock
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -75,6 +77,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.MediaPlaybackState
@@ -287,10 +290,19 @@ fun DynamicMediaPlayerCard(
                     )
                 }
 
-                // Audio Output Pill tinted with Palette accent
+                // Audio Output Pill: full pill when paused -> squircle when playing
+                val mediaShapeSpring = spring<Dp>(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+                val outputCorner by animateDpAsState(
+                    targetValue = if (media.isPlaying) 9.dp else 14.dp,
+                    animationSpec = mediaShapeSpring,
+                    label = "media_output_shape"
+                )
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(outputCorner))
                         .background(accentColor.copy(alpha = 0.90f))
                         .clickable(onClick = onOpenOutput)
                         .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -342,9 +354,20 @@ fun DynamicMediaPlayerCard(
                 val playInteraction = remember { MutableInteractionSource() }
                 val isPlayPressed by playInteraction.collectIsPressedAsState()
                 val playScale by animateFloatAsState(
-                    targetValue = if (isPlayPressed) 0.90f else 1f,
-                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 400f),
+                    targetValue = if (isPlayPressed) 0.92f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
                     label = "media_play_spring"
+                )
+                val playCorner by animateDpAsState(
+                    targetValue = if (media.isPlaying) 12.dp else 20.dp,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "media_play_shape"
                 )
                 Box(
                     modifier = Modifier
@@ -354,7 +377,7 @@ fun DynamicMediaPlayerCard(
                             scaleY = playScale
                         }
                         .size(width = 56.dp, height = 40.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(playCorner))
                         .background(accentColor)
                         .clickable(
                             interactionSource = playInteraction,
@@ -375,7 +398,16 @@ fun DynamicMediaPlayerCard(
                 }
             }
 
-            // Bottom Row: Prev + Squiggly Seekbar + Next
+            // Bottom Row: Prev + Squiggly Seekbar + Next (actions morph pill <-> squircle with playback)
+            val actionCorner by animateDpAsState(
+                targetValue = if (media.isPlaying) 12.dp else 18.dp,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "media_action_shape"
+            )
+            val actionContainerColor = Color.White.copy(alpha = if (media.isPlaying) 0.16f else 0.10f)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -385,12 +417,20 @@ fun DynamicMediaPlayerCard(
                     onClick = onPrevious,
                     modifier = Modifier.testTag("media_prev_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = stringResource(R.string.media_prev_cd),
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 36.dp)
+                            .clip(RoundedCornerShape(actionCorner))
+                            .background(actionContainerColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = stringResource(R.string.media_prev_cd),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
 
                 SquigglyProgressBar(
@@ -421,12 +461,20 @@ fun DynamicMediaPlayerCard(
                     onClick = onNext,
                     modifier = Modifier.testTag("media_next_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = stringResource(R.string.media_next_cd),
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 36.dp)
+                            .clip(RoundedCornerShape(actionCorner))
+                            .background(actionContainerColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.media_next_cd),
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }

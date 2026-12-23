@@ -7,7 +7,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -136,8 +139,7 @@ import kotlin.math.abs
 private data class PressedTileSlot(
     val page: Int,
     val row: Int,
-    val colStart: Int,
-    val colEnd: Int,
+    val itemIndex: Int,
     val tileId: TileId
 )
 
@@ -821,44 +823,65 @@ fun ControlCenterOverlayHost(
                                     }
                                 } else {
                                     rows.forEachIndexed { rowIdx, rowItems ->
-                                        val totalSpan = rowItems.sumOf { if (it.isLarge) 2 else 1 }
+                                        val baseWeights = rowItems.map { if (it.isLarge) 2f else 1f }
+                                        val totalSpan = baseWeights.sum()
+                                        val activeInRow = pressedTileSlot?.takeIf {
+                                            it.page == page && it.row == rowIdx && rowItems.size >= 2
+                                        }
+                                        val pressedIdx = activeInRow?.itemIndex?.takeIf { it in rowItems.indices }
+
+                                        // Anchored M3E weight distribution: sum of weights is strictly invariant
+                                        // so the row's left & right outer edges never leave screen margins.
+                                        val targetWeights = baseWeights.toMutableList()
+                                        if (pressedIdx != null) {
+                                            val lastIdx = rowItems.lastIndex
+                                            when (pressedIdx) {
+                                                0 -> {
+                                                    // Leftmost tile: left edge pinned, expands only right into index 1
+                                                    val d = 0.28f.coerceAtMost(baseWeights[1] * 0.28f)
+                                                    targetWeights[0] = baseWeights[0] + d
+                                                    targetWeights[1] = baseWeights[1] - d
+                                                }
+                                                lastIdx -> {
+                                                    // Rightmost tile: right edge pinned, expands only left into index lastIdx - 1
+                                                    val prevIdx = lastIdx - 1
+                                                    val d = 0.28f.coerceAtMost(baseWeights[prevIdx] * 0.28f)
+                                                    targetWeights[lastIdx] = baseWeights[lastIdx] + d
+                                                    targetWeights[prevIdx] = baseWeights[prevIdx] - d
+                                                }
+                                                else -> {
+                                                    // Middle tile: expands symmetrically into immediate left & right neighbors only
+                                                    val dL = 0.18f.coerceAtMost(baseWeights[pressedIdx - 1] * 0.24f)
+                                                    val dR = 0.18f.coerceAtMost(baseWeights[pressedIdx + 1] * 0.24f)
+                                                    targetWeights[pressedIdx] = baseWeights[pressedIdx] + dL + dR
+                                                    targetWeights[pressedIdx - 1] = baseWeights[pressedIdx - 1] - dL
+                                                    targetWeights[pressedIdx + 1] = baseWeights[pressedIdx + 1] - dR
+                                                }
+                                            }
+                                        }
+
+                                        val rowWeightSpring = spring<Float>(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = if (pressedIdx != null) Spring.StiffnessHigh else Spring.StiffnessMedium
+                                        )
+
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            var cursorCol = 0
-                                            rowItems.forEach { placement ->
-                                                val span = if (placement.isLarge) 2 else 1
-                                                val colStart = cursorCol
-                                                val colEnd = cursorCol + span - 1
-                                                cursorCol += span
-
-                                                val activePress = pressedTileSlot
-                                                var pushX = 0.dp
-                                                var pushY = 0.dp
-                                                var isNeighborPushed = false
-                                                if (activePress != null && activePress.page == page && activePress.tileId != placement.id) {
-                                                    if (rowIdx == activePress.row) {
-                                                        isNeighborPushed = true
-                                                        pushX = if (colEnd < activePress.colStart) (-5).dp
-                                                        else if (colStart > activePress.colEnd) 5.dp
-                                                        else 0.dp
-                                                    } else if (abs(rowIdx - activePress.row) == 1 &&
-                                                        colStart <= activePress.colEnd &&
-                                                        colEnd >= activePress.colStart
-                                                    ) {
-                                                        isNeighborPushed = true
-                                                        pushY = if (rowIdx < activePress.row) (-5).dp else 5.dp
-                                                    }
-                                                }
+                                            rowItems.forEachIndexed { itemIdx, placement ->
+                                                val animatedWeight by animateFloatAsState(
+                                                    targetValue = targetWeights[itemIdx],
+                                                    animationSpec = rowWeightSpring,
+                                                    label = "tile_weight_${placement.id.name}"
+                                                )
 
                                                 val onPressChanged: (Boolean) -> Unit = { pressed ->
                                                     if (pressed) {
                                                         pressedTileSlot = PressedTileSlot(
                                                             page = page,
                                                             row = rowIdx,
-                                                            colStart = colStart,
-                                                            colEnd = colEnd,
+                                                            itemIndex = itemIdx,
                                                             tileId = placement.id
                                                         )
                                                     } else if (pressedTileSlot?.tileId == placement.id && pressedTileSlot?.page == page) {
@@ -875,13 +898,14 @@ fun ControlCenterOverlayHost(
                                                     onScreenshotClick = handleScreenshotClick,
                                                     onRequestBluetoothPermission = onRequestBluetoothPermission
                                                 )
-                                                val weightVal = if (placement.isLarge) 2f else 1f
                                                 val onTileClick = {
                                                     if (editMode) editingTile = placement
                                                     else spec.onClick()
                                                 }
                                                 val onTileLongClick: (() -> Unit)? =
                                                     if (editMode) null else spec.onLongClick
+
+                                                val tileModifier = Modifier.weight(animatedWeight.coerceAtLeast(0.2f))
 
                                                 if (placement.isLarge) {
                                                     ExpressiveLargeTile(
@@ -893,11 +917,8 @@ fun ControlCenterOverlayHost(
                                                         onLongClick = onTileLongClick,
                                                         height = safeTileHeight.dp,
                                                         editMode = editMode,
-                                                        pushX = pushX,
-                                                        pushY = pushY,
-                                                        isNeighborPushed = isNeighborPushed,
                                                         onPressChanged = onPressChanged,
-                                                        modifier = Modifier.weight(weightVal),
+                                                        modifier = tileModifier,
                                                         testTag = "tile_${placement.id.name.lowercase()}"
                                                     )
                                                 } else {
@@ -909,11 +930,8 @@ fun ControlCenterOverlayHost(
                                                         onLongClick = onTileLongClick,
                                                         height = safeTileHeight.dp,
                                                         editMode = editMode,
-                                                        pushX = pushX,
-                                                        pushY = pushY,
-                                                        isNeighborPushed = isNeighborPushed,
                                                         onPressChanged = onPressChanged,
-                                                        modifier = Modifier.weight(weightVal),
+                                                        modifier = tileModifier,
                                                         testTag = "tile_${placement.id.name.lowercase()}"
                                                     )
                                                 }

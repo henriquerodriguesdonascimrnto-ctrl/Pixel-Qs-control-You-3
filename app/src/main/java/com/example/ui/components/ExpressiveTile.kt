@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,7 +55,6 @@ import com.example.ui.theme.PixelQsThemeTokens
 private val FastColorTween = tween<androidx.compose.ui.graphics.Color>(durationMillis = 160, easing = FastOutSlowInEasing)
 private val PressSpring = spring<Float>(dampingRatio = 0.75f, stiffness = 500f)
 private val ReleaseOvershootSpring = spring<Float>(dampingRatio = 0.52f, stiffness = 360f)
-private val NeighborPushSpring = spring<Float>(dampingRatio = 0.60f, stiffness = 340f)
 private val ShapeMorphSpring = spring<Dp>(dampingRatio = 0.62f, stiffness = 380f)
 
 /**
@@ -75,14 +73,10 @@ fun ExpressiveLargeTile(
     height: Dp = 64.dp,
     editMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    pushX: Dp = 0.dp,
-    pushY: Dp = 0.dp,
-    isNeighborPushed: Boolean = false,
     onPressChanged: (Boolean) -> Unit = {},
     testTag: String = "qs_tile_large"
 ) {
     val tokens = PixelQsThemeTokens.current
-    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val stateLabel = stringResource(if (active) R.string.state_on else R.string.state_off)
@@ -94,35 +88,6 @@ fun ExpressiveLargeTile(
     DisposableEffect(Unit) {
         onDispose { onPressChanged(false) }
     }
-
-    val targetScale = when {
-        isPressed -> 0.92f
-        isNeighborPushed -> 0.97f
-        else -> 1f
-    }
-    val scaleSpec = when {
-        isPressed -> PressSpring
-        isNeighborPushed -> NeighborPushSpring
-        else -> ReleaseOvershootSpring
-    }
-    val scale by animateFloatAsState(
-        targetValue = targetScale,
-        animationSpec = scaleSpec,
-        label = "tile_bounce_large"
-    )
-
-    val targetPushXPx = with(density) { pushX.toPx() }
-    val targetPushYPx = with(density) { pushY.toPx() }
-    val animatedPushX by animateFloatAsState(
-        targetValue = targetPushXPx,
-        animationSpec = NeighborPushSpring,
-        label = "tile_push_x_large"
-    )
-    val animatedPushY by animateFloatAsState(
-        targetValue = targetPushYPx,
-        animationSpec = NeighborPushSpring,
-        label = "tile_push_y_large"
-    )
 
     val activeCorner = (height * 0.34f).coerceIn(16.dp, 26.dp)
     val inactiveCorner = (height / 2f).coerceAtLeast(24.dp)
@@ -152,12 +117,6 @@ fun ExpressiveLargeTile(
     Box(
         modifier = modifier
             .height(height)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = animatedPushX
-                translationY = animatedPushY
-            }
             .clip(shape)
             .background(containerColor)
             .then(
@@ -176,11 +135,11 @@ fun ExpressiveLargeTile(
                 onLongClick = onLongClick
             )
             .padding(horizontal = horizPad),
-        contentAlignment = Alignment.CenterStart
+        contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Start,
+            horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
@@ -243,14 +202,10 @@ fun ExpressiveSmallTile(
     height: Dp = 64.dp,
     editMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    pushX: Dp = 0.dp,
-    pushY: Dp = 0.dp,
-    isNeighborPushed: Boolean = false,
     onPressChanged: (Boolean) -> Unit = {},
     testTag: String = "qs_tile_small"
 ) {
     val tokens = PixelQsThemeTokens.current
-    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val stateLabel = stringResource(if (active) R.string.state_on else R.string.state_off)
@@ -262,35 +217,6 @@ fun ExpressiveSmallTile(
     DisposableEffect(Unit) {
         onDispose { onPressChanged(false) }
     }
-
-    val targetScale = when {
-        isPressed -> 0.92f
-        isNeighborPushed -> 0.97f
-        else -> 1f
-    }
-    val scaleSpec = when {
-        isPressed -> PressSpring
-        isNeighborPushed -> NeighborPushSpring
-        else -> ReleaseOvershootSpring
-    }
-    val scale by animateFloatAsState(
-        targetValue = targetScale,
-        animationSpec = scaleSpec,
-        label = "tile_bounce_small"
-    )
-
-    val targetPushXPx = with(density) { pushX.toPx() }
-    val targetPushYPx = with(density) { pushY.toPx() }
-    val animatedPushX by animateFloatAsState(
-        targetValue = targetPushXPx,
-        animationSpec = NeighborPushSpring,
-        label = "tile_push_x_small"
-    )
-    val animatedPushY by animateFloatAsState(
-        targetValue = targetPushYPx,
-        animationSpec = NeighborPushSpring,
-        label = "tile_push_y_small"
-    )
 
     val activeCorner = (height * 0.28f).coerceIn(14.dp, 22.dp)
     val inactiveCorner = (height / 2f).coerceAtLeast(24.dp)
@@ -319,12 +245,6 @@ fun ExpressiveSmallTile(
     Box(
         modifier = modifier
             .height(height)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = animatedPushX
-                translationY = animatedPushY
-            }
             .clip(shape)
             .background(containerColor)
             .then(
