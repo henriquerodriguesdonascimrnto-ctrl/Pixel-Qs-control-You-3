@@ -628,8 +628,11 @@ class ControlCenterService : Service() {
                             tileHeightDp = snap.tileHeightDp,
                             brightnessHeightDp = snap.brightnessHeightDp,
                             panelOpacity = snap.panelOpacity,
-                            tileExpandStrength = snap.tileExpandStrength,
                             animationSpeed = snap.animationSpeed,
+                            pinnedThirdPartyTiles = snap.pinnedThirdPartyTiles,
+                            onToggleThirdPartyTile = { key ->
+                                prefs.togglePinnedThirdPartyTile(key)
+                            },
                             onRequestBluetoothPermission = {
                                 hidePanel(immediate = true)
                                 val appDetails = Intent(

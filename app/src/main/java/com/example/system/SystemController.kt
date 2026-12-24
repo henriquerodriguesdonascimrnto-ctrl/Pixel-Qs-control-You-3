@@ -5,13 +5,16 @@ import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.location.LocationManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.wifi.WifiManager
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -131,6 +134,27 @@ class SystemController private constructor(context: Context) {
         } catch (_: Exception) {
             false
         }
+        val autoBrightnessOn = try {
+            Settings.System.getInt(
+                appContext.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        } catch (_: Exception) {
+            false
+        }
+        val darkModeOn = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val nfcAdapter = runCatching { NfcAdapter.getDefaultAdapter(appContext) }.getOrNull()
+        val nfcAvail = nfcAdapter != null
+        val nfcOn = runCatching { nfcAdapter?.isEnabled == true }.getOrDefault(false)
+        val dataSaverOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                connectivityManager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+            }.getOrDefault(false)
+        } else {
+            false
+        }
         val carrier = try {
             telephonyManager?.networkOperatorName.orEmpty().trim()
         } catch (_: Exception) {
@@ -159,6 +183,11 @@ class SystemController private constructor(context: Context) {
                 batterySaverEnabled = powerManager.isPowerSaveMode,
                 caffeineEnabled = caffeineWakeLock?.isHeld == true,
                 colorInversionEnabled = inversion,
+                autoBrightnessEnabled = autoBrightnessOn,
+                darkModeEnabled = darkModeOn,
+                nfcEnabled = nfcOn,
+                nfcAvailable = nfcAvail,
+                dataSaverEnabled = dataSaverOn,
                 brightness = brightness,
                 battery = battery
             )
@@ -340,7 +369,7 @@ class SystemController private constructor(context: Context) {
         }
     }
 
-    fun cycleRingerMode(): RingerState {
+    fun cycleRingerMode(onRedirected: () -> Unit = {}): RingerState {
         hapticTick()
         val current = _status.value.ringerMode
         val next = when (current) {
@@ -360,6 +389,7 @@ class SystemController private constructor(context: Context) {
             _status.update { it.copy(ringerMode = next) }
         } catch (_: SecurityException) {
             PermissionHelper.openDndPolicySettings(appContext)
+            onRedirected()
         } catch (_: Exception) {
         }
         return _status.value.ringerMode
@@ -404,14 +434,60 @@ class SystemController private constructor(context: Context) {
         PermissionHelper.safeStart(appContext, intent)
     }
 
-    fun openMobileDataPanel() {
+    fun toggleAutoBrightness(): Boolean {
         hapticTick()
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-        } else {
-            Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)
+        if (!Settings.System.canWrite(appContext)) {
+            PermissionHelper.openWriteSettings(appContext)
+            return false
         }
-        PermissionHelper.safeStart(appContext, intent)
+        return try {
+            val next = !_status.value.autoBrightnessEnabled
+            Settings.System.putInt(
+                appContext.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                if (next) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            )
+            _status.update { it.copy(autoBrightnessEnabled = next) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openNfcSettings(): Boolean {
+        hapticTick()
+        val adapter = runCatching { NfcAdapter.getDefaultAdapter(appContext) }.getOrNull()
+        if (adapter == null) return false
+        return if (!PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_NFC_SETTINGS))) {
+            PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        } else true
+    }
+
+    fun openDarkModeSettings() {
+        hapticTick()
+        if (!PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_DISPLAY_SETTINGS))) {
+            PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    fun openDataSaverSettings() {
+        hapticTick()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            if (PermissionHelper.safeStart(appContext, Intent("android.settings.DATA_SAVER_SETTINGS"))) {
+                return
+            }
+            val saverIntent = Intent(
+                Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS,
+                Uri.parse("package:${appContext.packageName}")
+            )
+            if (PermissionHelper.safeStart(appContext, saverIntent)) {
+                return
+            }
+        }
+        if (!PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_DATA_USAGE_SETTINGS))) {
+            PermissionHelper.safeStart(appContext, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }
     }
 
     @Suppress("DEPRECATION")

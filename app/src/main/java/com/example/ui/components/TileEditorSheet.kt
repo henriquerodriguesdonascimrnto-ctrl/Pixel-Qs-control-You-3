@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -39,10 +41,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.system.ThirdPartyQsTile
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.TileId
@@ -391,7 +398,10 @@ fun HiddenTilesDrawer(
     onAddTile: (TileId) -> Unit,
     onResetLayout: () -> Unit,
     onDone: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    discoveredThirdPartyTiles: List<ThirdPartyQsTile> = emptyList(),
+    pinnedThirdPartyKeys: Set<String> = emptySet(),
+    onToggleThirdPartyTile: (String) -> Unit = {}
 ) {
     val tokens = PixelQsThemeTokens.current
 
@@ -451,6 +461,78 @@ fun HiddenTilesDrawer(
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textSecondary
             )
+        }
+
+        // Third-party Quick Settings tiles discovered via android.service.quicksettings.action.QS_TILE
+        Text(
+            text = stringResource(R.string.edit_third_party_tiles),
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.textSecondary
+        )
+        if (discoveredThirdPartyTiles.isEmpty()) {
+            Text(
+                text = stringResource(R.string.edit_third_party_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary.copy(alpha = 0.8f)
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                discoveredThirdPartyTiles.take(18).forEach { appTile ->
+                    val isPinned = appTile.componentKey in pinnedThirdPartyKeys
+                    val chipBg = if (isPinned) tokens.tileActive else tokens.tileInactive
+                    val chipFg = if (isPinned) tokens.onTileActive else tokens.onTileInactive
+                    val bmp = androidx.compose.runtime.remember(appTile.componentKey, appTile.icon) {
+                        appTile.icon?.asImageBitmap()
+                    }
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(chipBg)
+                            .testTag("toggle_third_party_${appTile.packageName}")
+                            .clickable { runCatching { onToggleThirdPartyTile(appTile.componentKey) } }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                colorFilter = if (appTile.isServiceIcon) ColorFilter.tint(chipFg) else null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = null,
+                                tint = chipFg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = appTile.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = chipFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isPinned) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = chipFg,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Row(

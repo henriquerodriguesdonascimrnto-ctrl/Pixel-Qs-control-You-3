@@ -76,7 +76,6 @@ class AppPreferences private constructor(context: Context) {
             tileHeightDp = prefs.getInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP).coerceIn(MIN_TILE_HEIGHT_DP, MAX_TILE_HEIGHT_DP),
             brightnessHeightDp = prefs.getInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP).coerceIn(MIN_BRIGHTNESS_HEIGHT_DP, MAX_BRIGHTNESS_HEIGHT_DP),
             panelOpacity = prefs.getFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY).coerceIn(MIN_PANEL_OPACITY, MAX_PANEL_OPACITY),
-            tileExpandStrength = prefs.getFloat(KEY_TILE_EXPAND_STRENGTH, DEFAULT_TILE_EXPAND_STRENGTH).coerceIn(MIN_TILE_EXPAND_STRENGTH, MAX_TILE_EXPAND_STRENGTH),
             animationSpeed = AnimationSpeed.entries[animSpeedOrdinal],
             showTriggerGuide = prefs.getBoolean(KEY_SHOW_TRIGGER_GUIDE, false),
             serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false),
@@ -84,6 +83,12 @@ class AppPreferences private constructor(context: Context) {
             lastWallpaperHex = if (hasHex) prefs.getInt(KEY_LAST_WALLPAPER_HEX, 0x7E8CE0) else null,
             lastColorUpdateMillis = prefs.getLong(KEY_LAST_COLOR_UPDATE, 0L),
             tileLayout = TileLayoutDefaults.deserialize(layoutRaw),
+            pinnedThirdPartyTiles = prefs.getString(KEY_PINNED_THIRD_PARTY_TILES, "")
+                .orEmpty()
+                .split(";")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct(),
             prefsLoaded = true
         )
     }
@@ -230,16 +235,20 @@ class AppPreferences private constructor(context: Context) {
         setPanelOpacity(DEFAULT_PANEL_OPACITY)
     }
 
-    fun setTileExpandStrength(strength: Float) {
-        val clamped = strength.coerceIn(MIN_TILE_EXPAND_STRENGTH, MAX_TILE_EXPAND_STRENGTH)
+    fun togglePinnedThirdPartyTile(componentKey: String) {
+        val trimmed = componentKey.trim()
+        if (trimmed.isEmpty()) return
+        val current = _state.value.pinnedThirdPartyTiles
+        val next = if (trimmed in current) {
+            current.filterNot { it == trimmed }
+        } else {
+            (current + trimmed).distinct().take(12)
+        }
+        val serialized = next.joinToString(";")
         updateAsync(
-            transform = { it.copy(tileExpandStrength = clamped) },
-            persist = { putFloat(KEY_TILE_EXPAND_STRENGTH, clamped) }
+            transform = { it.copy(pinnedThirdPartyTiles = next) },
+            persist = { putString(KEY_PINNED_THIRD_PARTY_TILES, serialized) }
         )
-    }
-
-    fun resetTileExpandStrength() {
-        setTileExpandStrength(DEFAULT_TILE_EXPAND_STRENGTH)
     }
 
     fun setAnimationSpeed(speed: AnimationSpeed) {
@@ -279,7 +288,6 @@ class AppPreferences private constructor(context: Context) {
                     tileHeightDp = DEFAULT_TILE_HEIGHT_DP,
                     brightnessHeightDp = DEFAULT_BRIGHTNESS_HEIGHT_DP,
                     panelOpacity = DEFAULT_PANEL_OPACITY,
-                    tileExpandStrength = DEFAULT_TILE_EXPAND_STRENGTH,
                     animationSpeed = AnimationSpeed.STANDARD,
                     showTriggerGuide = false,
                     holidayDecorationsEnabled = true,
@@ -298,7 +306,6 @@ class AppPreferences private constructor(context: Context) {
                 putInt(KEY_TILE_HEIGHT_DP, DEFAULT_TILE_HEIGHT_DP)
                 putInt(KEY_BRIGHTNESS_HEIGHT_DP, DEFAULT_BRIGHTNESS_HEIGHT_DP)
                 putFloat(KEY_PANEL_OPACITY, DEFAULT_PANEL_OPACITY)
-                putFloat(KEY_TILE_EXPAND_STRENGTH, DEFAULT_TILE_EXPAND_STRENGTH)
                 putInt(KEY_ANIMATION_SPEED, AnimationSpeed.STANDARD.ordinal)
                 putBoolean(KEY_SHOW_TRIGGER_GUIDE, false)
                 putBoolean(KEY_HOLIDAY_DECORATIONS, true)
@@ -424,7 +431,6 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_TILE_HEIGHT_DP = "tile_height_dp_v31"
         private const val KEY_BRIGHTNESS_HEIGHT_DP = "brightness_height_dp_v4"
         private const val KEY_PANEL_OPACITY = "panel_opacity_v325"
-        private const val KEY_TILE_EXPAND_STRENGTH = "tile_expand_strength_v41_tmp"
         private const val KEY_ANIMATION_SPEED = "animation_speed_v325"
         private const val KEY_SHOW_TRIGGER_GUIDE = "show_trigger_guide"
         private const val KEY_SERVICE_ENABLED = "service_enabled"
@@ -432,6 +438,7 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_LAST_WALLPAPER_HEX = "last_wallpaper_hex"
         private const val KEY_LAST_COLOR_UPDATE = "last_color_update_ms"
         private const val KEY_TILE_LAYOUT = "tile_layout_v3_4x4"
+        private const val KEY_PINNED_THIRD_PARTY_TILES = "pinned_third_party_tiles_v41"
 
         const val DEFAULT_TILE_HEIGHT_DP = 64
         const val MIN_TILE_HEIGHT_DP = 48
@@ -444,10 +451,6 @@ class AppPreferences private constructor(context: Context) {
         const val DEFAULT_PANEL_OPACITY = 0.88f
         const val MIN_PANEL_OPACITY = 0.60f
         const val MAX_PANEL_OPACITY = 1.0f
-
-        const val DEFAULT_TILE_EXPAND_STRENGTH = 0.12f
-        const val MIN_TILE_EXPAND_STRENGTH = 0.05f
-        const val MAX_TILE_EXPAND_STRENGTH = 0.50f
 
         @Volatile
         private var instance: AppPreferences? = null

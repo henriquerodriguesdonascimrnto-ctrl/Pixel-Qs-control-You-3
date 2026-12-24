@@ -46,8 +46,11 @@ import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Edit
@@ -56,14 +59,14 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.InvertColors
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalCellular4Bar
-import androidx.compose.material.icons.rounded.SignalCellularOff
+import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
@@ -128,9 +131,13 @@ import com.example.data.WallpaperBlurHelper
 import com.example.service.PixelNotificationListener
 import com.example.system.PermissionHelper
 import com.example.system.SystemController
+import com.example.system.ThirdPartyQsTile
+import com.example.system.ThirdPartyTileDiscovery
 import com.example.ui.theme.PixelQsThemeTokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -149,7 +156,8 @@ private data class ResolvedTileSpec(
     val icon: ImageVector,
     val active: Boolean,
     val onClick: () -> Unit,
-    val onLongClick: (() -> Unit)? = null
+    val onLongClick: (() -> Unit)? = null,
+    val iconRotationDegrees: Float? = null
 )
 
 private enum class DragAxis { UNDECIDED, VERTICAL, HORIZONTAL }
@@ -157,6 +165,7 @@ private enum class DragAxis { UNDECIDED, VERTICAL, HORIZONTAL }
 private const val STAGE_CLOSED = 0f
 private const val STAGE_ONE = 1f
 private const val STAGE_TWO = 2f
+private const val LOCKED_TILE_EXPAND_STRENGTH = 0.14f
 
 /**
  * Intercepts vertical drags on PointerEventPass.Initial so users can drag anywhere
@@ -257,8 +266,9 @@ fun ControlCenterOverlayHost(
     tileHeightDp: Int = AppPreferences.DEFAULT_TILE_HEIGHT_DP,
     brightnessHeightDp: Int = AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP,
     panelOpacity: Float = AppPreferences.DEFAULT_PANEL_OPACITY,
-    tileExpandStrength: Float = AppPreferences.DEFAULT_TILE_EXPAND_STRENGTH,
     animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
+    pinnedThirdPartyTiles: List<String> = emptyList(),
+    onToggleThirdPartyTile: (String) -> Unit = {},
     onRequestBluetoothPermission: (() -> Unit)? = null,
     onUpdateTileLayout: (List<TilePlacement>) -> Unit,
     onResetTileLayout: () -> Unit,
@@ -299,6 +309,7 @@ fun ControlCenterOverlayHost(
     var showNotificationHistoryModal by remember { mutableStateOf(false) }
     var pressedTileSlot by remember { mutableStateOf<PressedTileSlot?>(null) }
     var tilePulseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var discoveredThirdPartyTiles by remember { mutableStateOf<List<ThirdPartyQsTile>>(emptyList()) }
     val notificationHistory by PixelNotificationListener.notificationHistory.collectAsState()
 
     val notificationsListState = rememberLazyListState()
@@ -336,6 +347,14 @@ fun ControlCenterOverlayHost(
             canWriteSettings = Settings.System.canWrite(context)
             // Refresh static low-res blurred wallpaper backdrop safely on IO if needed
             scope.launch { WallpaperBlurHelper.refreshFromSystemWallpaper(context, force = false) }
+            if (pinnedThirdPartyTiles.isNotEmpty() && discoveredThirdPartyTiles.isEmpty()) {
+                scope.launch {
+                    val found = withContext(Dispatchers.IO) {
+                        ThirdPartyTileDiscovery.queryInstalledQsTiles(context)
+                    }
+                    discoveredThirdPartyTiles = found
+                }
+            }
             PixelNotificationListener.instance?.refreshMediaSessions()
             while (true) {
                 delay(5_000L)
@@ -344,6 +363,15 @@ fun ControlCenterOverlayHost(
                 canWriteSettings = Settings.System.canWrite(context)
                 controller.refreshStatus()
             }
+        }
+    }
+
+    LaunchedEffect(editMode) {
+        if (editMode) {
+            val found = withContext(Dispatchers.IO) {
+                ThirdPartyTileDiscovery.queryInstalledQsTiles(context)
+            }
+            discoveredThirdPartyTiles = found
         }
     }
 
@@ -569,6 +597,16 @@ fun ControlCenterOverlayHost(
     val hiddenTiles by remember(tileLayout) {
         derivedStateOf { tileLayout.filter { !it.visible } }
     }
+    val pinnedThirdPartyKeySet by remember(pinnedThirdPartyTiles) {
+        derivedStateOf { pinnedThirdPartyTiles.toSet() }
+    }
+    val pinnedThirdPartyItems by remember(discoveredThirdPartyTiles, pinnedThirdPartyTiles) {
+        derivedStateOf {
+            val byKey = discoveredThirdPartyTiles.associateBy { it.componentKey }
+            pinnedThirdPartyTiles.mapNotNull { byKey[it] }
+        }
+    }
+    val msgThirdPartyRemoved = stringResource(R.string.msg_third_party_removed)
 
     val safeOpacity = panelOpacity.coerceIn(
         AppPreferences.MIN_PANEL_OPACITY,
@@ -769,7 +807,10 @@ fun ControlCenterOverlayHost(
                                 },
                                 canWriteSettings = canWriteSettings,
                                 onRequestWriteSettings = {
-                                    if (isExpandedEnough) PermissionHelper.openWriteSettings(context)
+                                    if (isExpandedEnough) {
+                                        PermissionHelper.openWriteSettings(context)
+                                        closeDirectly()
+                                    }
                                 },
                                 barHeightDp = brightnessHeightDp
                             )
@@ -834,31 +875,25 @@ fun ControlCenterOverlayHost(
                                         }
                                         val pressedIdx = activeInRow?.itemIndex?.takeIf { it in rowItems.indices }
 
-                                        // Anchored M3E weight distribution: sum of weights is strictly invariant
-                                        // so the row's left & right outer edges never leave screen margins.
-                                        val safeExpand = tileExpandStrength.coerceIn(
-                                            AppPreferences.MIN_TILE_EXPAND_STRENGTH,
-                                            AppPreferences.MAX_TILE_EXPAND_STRENGTH
-                                        )
+                                        // Anchored M3E weight distribution locked at 0.14f:
+                                        // sum of weights is strictly invariant so left & right outer edges stay pinned.
+                                        val safeExpand = LOCKED_TILE_EXPAND_STRENGTH
                                         val targetWeights = baseWeights.toMutableList()
                                         if (pressedIdx != null) {
                                             val lastIdx = rowItems.lastIndex
                                             when (pressedIdx) {
                                                 0 -> {
-                                                    // Leftmost tile: left edge pinned, expands only right into index 1
                                                     val d = safeExpand.coerceAtMost(baseWeights[1] * 0.45f)
                                                     targetWeights[0] = baseWeights[0] + d
                                                     targetWeights[1] = baseWeights[1] - d
                                                 }
                                                 lastIdx -> {
-                                                    // Rightmost tile: right edge pinned, expands only left into index lastIdx - 1
                                                     val prevIdx = lastIdx - 1
                                                     val d = safeExpand.coerceAtMost(baseWeights[prevIdx] * 0.45f)
                                                     targetWeights[lastIdx] = baseWeights[lastIdx] + d
                                                     targetWeights[prevIdx] = baseWeights[prevIdx] - d
                                                 }
                                                 else -> {
-                                                    // Middle tile: expands symmetrically into immediate left & right neighbors only
                                                     val dL = (safeExpand * 0.65f).coerceAtMost(baseWeights[pressedIdx - 1] * 0.35f)
                                                     val dR = (safeExpand * 0.65f).coerceAtMost(baseWeights[pressedIdx + 1] * 0.35f)
                                                     targetWeights[pressedIdx] = baseWeights[pressedIdx] + dL + dR
@@ -869,8 +904,8 @@ fun ControlCenterOverlayHost(
                                         }
 
                                         val rowWeightSpring = spring<Float>(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = if (pressedIdx != null) Spring.StiffnessHigh else Spring.StiffnessMedium
+                                            dampingRatio = 0.72f,
+                                            stiffness = if (pressedIdx != null) 460f else 320f
                                         )
 
                                         Row(
@@ -909,14 +944,13 @@ fun ControlCenterOverlayHost(
                                                     context = context,
                                                     onFeedback = { showFeedbackMessage = it },
                                                     onScreenshotClick = handleScreenshotClick,
-                                                    onRequestBluetoothPermission = onRequestBluetoothPermission
+                                                    onRequestBluetoothPermission = onRequestBluetoothPermission,
+                                                    onClosePanel = ::closeDirectly
                                                 )
                                                 val onTileClick = {
                                                     if (editMode) {
                                                         editingTile = placement
                                                     } else {
-                                                        // Guarantee crisp expansion pulse on quick taps even inside
-                                                        // HorizontalPager in Stage 2 (where tap indication is delayed 100ms)
                                                         tilePulseJob?.cancel()
                                                         pressedTileSlot = PressedTileSlot(
                                                             page = page,
@@ -950,6 +984,7 @@ fun ControlCenterOverlayHost(
                                                         onLongClick = onTileLongClick,
                                                         height = safeTileHeight.dp,
                                                         editMode = editMode,
+                                                        iconRotationDegrees = spec.iconRotationDegrees,
                                                         onPressChanged = onPressChanged,
                                                         modifier = tileModifier,
                                                         testTag = "tile_${placement.id.name.lowercase()}"
@@ -963,6 +998,7 @@ fun ControlCenterOverlayHost(
                                                         onLongClick = onTileLongClick,
                                                         height = safeTileHeight.dp,
                                                         editMode = editMode,
+                                                        iconRotationDegrees = spec.iconRotationDegrees,
                                                         onPressChanged = onPressChanged,
                                                         modifier = tileModifier,
                                                         testTag = "tile_${placement.id.name.lowercase()}"
@@ -973,6 +1009,43 @@ fun ControlCenterOverlayHost(
                                                 Spacer(
                                                     modifier = Modifier.weight(
                                                         (TileLayoutDefaults.COLS_PER_ROW - totalSpan).toFloat()
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Pinned third-party Quick Settings tiles shown on Page 2
+                                if (page == 1 && pinnedThirdPartyItems.isNotEmpty()) {
+                                    val thirdPartyRows = pinnedThirdPartyItems.chunked(TileLayoutDefaults.COLS_PER_ROW)
+                                    thirdPartyRows.forEach { appRow ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            appRow.forEach { appTile ->
+                                                ThirdPartyQsTileItem(
+                                                    tile = appTile,
+                                                    height = safeTileHeight.dp,
+                                                    editMode = editMode,
+                                                    onClick = {
+                                                        if (editMode) {
+                                                            onToggleThirdPartyTile(appTile.componentKey)
+                                                            showFeedbackMessage = msgThirdPartyRemoved
+                                                        } else {
+                                                            ThirdPartyTileDiscovery.launchThirdPartyTile(context, appTile)
+                                                            closeDirectly()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                    testTag = "tile_3p_${appTile.packageName}"
+                                                )
+                                            }
+                                            if (appRow.size < TileLayoutDefaults.COLS_PER_ROW) {
+                                                Spacer(
+                                                    modifier = Modifier.weight(
+                                                        (TileLayoutDefaults.COLS_PER_ROW - appRow.size).toFloat()
                                                     )
                                                 )
                                             }
@@ -1074,6 +1147,11 @@ fun ControlCenterOverlayHost(
                             onDone = {
                                 editMode = false
                                 editingTile = null
+                            },
+                            discoveredThirdPartyTiles = discoveredThirdPartyTiles,
+                            pinnedThirdPartyKeys = pinnedThirdPartyKeySet,
+                            onToggleThirdPartyTile = { key ->
+                                onToggleThirdPartyTile(key)
                             },
                             modifier = Modifier.padding(top = 6.dp)
                         )
@@ -1681,16 +1759,36 @@ private fun resolveTileSpec(
     context: Context,
     onFeedback: (String) -> Unit,
     onScreenshotClick: () -> Unit,
-    onRequestBluetoothPermission: (() -> Unit)?
+    onRequestBluetoothPermission: (() -> Unit)?,
+    onClosePanel: () -> Unit
 ): ResolvedTileSpec = when (id) {
-    TileId.WIFI -> ResolvedTileSpec(
-        title = context.getString(R.string.tile_wifi),
-        subtitle = context.getString(if (systemStatus.wifiEnabled) R.string.state_connected else R.string.state_off),
-        icon = if (systemStatus.wifiEnabled) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-        active = systemStatus.wifiEnabled,
-        onClick = { controller.openWifiPanel() },
-        onLongClick = { controller.openWifiPanel() }
-    )
+    TileId.WIFI -> {
+        val internetActive = systemStatus.wifiEnabled || systemStatus.mobileDataEnabled
+        val subtitleRes = when {
+            systemStatus.wifiConnected || systemStatus.wifiEnabled -> R.string.state_connected
+            systemStatus.mobileDataEnabled -> R.string.state_mobile_data_sub
+            else -> R.string.state_off
+        }
+        val icon = when {
+            systemStatus.wifiConnected || systemStatus.wifiEnabled -> Icons.Rounded.Wifi
+            systemStatus.mobileDataEnabled -> Icons.Rounded.SignalCellular4Bar
+            else -> Icons.Rounded.WifiOff
+        }
+        ResolvedTileSpec(
+            title = context.getString(R.string.tile_wifi),
+            subtitle = context.getString(subtitleRes),
+            icon = icon,
+            active = internetActive,
+            onClick = {
+                controller.openWifiPanel()
+                onClosePanel()
+            },
+            onLongClick = {
+                controller.openWifiPanel()
+                onClosePanel()
+            }
+        )
+    }
     TileId.BLUETOOTH -> ResolvedTileSpec(
         title = context.getString(R.string.tile_bluetooth),
         subtitle = context.getString(if (systemStatus.bluetoothEnabled) R.string.state_on else R.string.state_off),
@@ -1701,13 +1799,18 @@ private fun resolveTileSpec(
                 onNeedsPermission = {
                     onFeedback(context.getString(R.string.msg_bt_perm_needed))
                     onRequestBluetoothPermission?.invoke()
+                    onClosePanel()
                 },
                 onFallbackSettings = {
                     onFeedback(context.getString(R.string.msg_bt_fallback_settings))
+                    onClosePanel()
                 }
             )
         },
-        onLongClick = { controller.openBluetoothSettings() }
+        onLongClick = {
+            controller.openBluetoothSettings()
+            onClosePanel()
+        }
     )
     TileId.FLASHLIGHT -> ResolvedTileSpec(
         title = context.getString(R.string.tile_flashlight),
@@ -1719,13 +1822,18 @@ private fun resolveTileSpec(
             if (errRes != null) onFeedback(context.getString(errRes))
         }
     )
-    TileId.MOBILE_DATA -> ResolvedTileSpec(
-        title = context.getString(R.string.tile_mobile_data),
-        subtitle = context.getString(if (systemStatus.mobileDataEnabled) R.string.state_connected else R.string.state_off),
-        icon = if (systemStatus.mobileDataEnabled) Icons.Rounded.SignalCellular4Bar else Icons.Rounded.SignalCellularOff,
-        active = systemStatus.mobileDataEnabled,
-        onClick = { controller.openMobileDataPanel() },
-        onLongClick = { controller.openMobileDataPanel() }
+    TileId.AUTO_BRIGHTNESS -> ResolvedTileSpec(
+        title = context.getString(R.string.tile_auto_brightness),
+        subtitle = context.getString(if (systemStatus.autoBrightnessEnabled) R.string.state_auto else R.string.state_off),
+        icon = Icons.Rounded.BrightnessAuto,
+        active = systemStatus.autoBrightnessEnabled,
+        onClick = {
+            val ok = controller.toggleAutoBrightness()
+            if (!ok) {
+                onFeedback(context.getString(R.string.msg_grant_write))
+                onClosePanel()
+            }
+        }
     )
     TileId.DND -> ResolvedTileSpec(
         title = context.getString(R.string.tile_dnd),
@@ -1734,26 +1842,42 @@ private fun resolveTileSpec(
         active = systemStatus.dndEnabled,
         onClick = {
             val ok = controller.toggleDnd()
-            if (!ok) onFeedback(context.getString(R.string.msg_grant_dnd))
+            if (!ok) {
+                onFeedback(context.getString(R.string.msg_grant_dnd))
+                onClosePanel()
+            }
         },
-        onLongClick = { PermissionHelper.openDndPolicySettings(context) }
+        onLongClick = {
+            PermissionHelper.openDndPolicySettings(context)
+            onClosePanel()
+        }
     )
     TileId.AIRPLANE -> ResolvedTileSpec(
         title = context.getString(R.string.tile_airplane),
         subtitle = context.getString(if (systemStatus.airplaneModeEnabled) R.string.state_on else R.string.state_off),
         icon = Icons.Rounded.AirplanemodeActive,
         active = systemStatus.airplaneModeEnabled,
-        onClick = { controller.openAirplaneSettings() },
-        onLongClick = { controller.openAirplaneSettings() }
+        onClick = {
+            controller.openAirplaneSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openAirplaneSettings()
+            onClosePanel()
+        }
     )
     TileId.AUTO_ROTATE -> ResolvedTileSpec(
         title = context.getString(R.string.tile_rotate),
         subtitle = context.getString(if (systemStatus.autoRotateEnabled) R.string.state_auto else R.string.state_locked),
-        icon = Icons.Rounded.ScreenRotation,
+        icon = Icons.Rounded.StayCurrentPortrait,
         active = systemStatus.autoRotateEnabled,
+        iconRotationDegrees = if (systemStatus.autoRotateEnabled) -45f else 0f,
         onClick = {
             val ok = controller.toggleAutoRotate()
-            if (!ok) onFeedback(context.getString(R.string.msg_grant_write))
+            if (!ok) {
+                onFeedback(context.getString(R.string.msg_grant_write))
+                onClosePanel()
+            }
         }
     )
     TileId.RINGER -> ResolvedTileSpec(
@@ -1766,7 +1890,7 @@ private fun resolveTileSpec(
         },
         active = systemStatus.ringerMode != RingerState.SILENT,
         onClick = {
-            val mode = controller.cycleRingerMode()
+            val mode = controller.cycleRingerMode(onRedirected = onClosePanel)
             onFeedback(context.getString(R.string.msg_audio_fmt, context.getString(mode.labelRes)))
         }
     )
@@ -1775,24 +1899,42 @@ private fun resolveTileSpec(
         subtitle = context.getString(if (systemStatus.locationEnabled) R.string.state_on else R.string.state_off),
         icon = if (systemStatus.locationEnabled) Icons.Rounded.LocationOn else Icons.Rounded.LocationOff,
         active = systemStatus.locationEnabled,
-        onClick = { controller.openLocationSettings() },
-        onLongClick = { controller.openLocationSettings() }
+        onClick = {
+            controller.openLocationSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openLocationSettings()
+            onClosePanel()
+        }
     )
     TileId.HOTSPOT -> ResolvedTileSpec(
         title = context.getString(R.string.tile_hotspot),
         subtitle = context.getString(R.string.state_hotspot_sub),
         icon = Icons.Rounded.WifiTethering,
         active = false,
-        onClick = { controller.openHotspotSettings() },
-        onLongClick = { controller.openHotspotSettings() }
+        onClick = {
+            controller.openHotspotSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openHotspotSettings()
+            onClosePanel()
+        }
     )
     TileId.BATTERY_SAVER -> ResolvedTileSpec(
         title = context.getString(R.string.tile_battery_saver),
         subtitle = context.getString(if (systemStatus.batterySaverEnabled) R.string.state_on else R.string.state_off),
         icon = Icons.Rounded.BatterySaver,
         active = systemStatus.batterySaverEnabled,
-        onClick = { controller.openBatterySaverSettings() },
-        onLongClick = { controller.openBatterySaverSettings() }
+        onClick = {
+            controller.openBatterySaverSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openBatterySaverSettings()
+            onClosePanel()
+        }
     )
     TileId.SCREENSHOT -> ResolvedTileSpec(
         title = context.getString(R.string.tile_screenshot),
@@ -1816,16 +1958,28 @@ private fun resolveTileSpec(
         subtitle = context.getString(R.string.state_dns_sub),
         icon = Icons.Rounded.Dns,
         active = false,
-        onClick = { controller.openPrivateDnsSettings() },
-        onLongClick = { controller.openPrivateDnsSettings() }
+        onClick = {
+            controller.openPrivateDnsSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openPrivateDnsSettings()
+            onClosePanel()
+        }
     )
     TileId.COLOR_INVERSION -> ResolvedTileSpec(
         title = context.getString(R.string.tile_color_inversion),
         subtitle = context.getString(if (systemStatus.colorInversionEnabled) R.string.state_on else R.string.state_off),
         icon = Icons.Rounded.InvertColors,
         active = systemStatus.colorInversionEnabled,
-        onClick = { controller.openColorInversionSettings() },
-        onLongClick = { controller.openColorInversionSettings() }
+        onClick = {
+            controller.openColorInversionSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openColorInversionSettings()
+            onClosePanel()
+        }
     )
     TileId.CALCULATOR -> ResolvedTileSpec(
         title = context.getString(R.string.tile_calculator),
@@ -1833,9 +1987,59 @@ private fun resolveTileSpec(
         icon = Icons.Rounded.Calculate,
         active = false,
         onClick = {
-            if (!controller.openCalculator()) {
+            if (controller.openCalculator()) {
+                onClosePanel()
+            } else {
                 onFeedback(context.getString(R.string.msg_calc_missing))
             }
+        }
+    )
+    TileId.DARK_MODE -> ResolvedTileSpec(
+        title = context.getString(R.string.tile_dark_mode),
+        subtitle = context.getString(if (systemStatus.darkModeEnabled) R.string.state_dark_mode_on else R.string.state_light_mode),
+        icon = Icons.Rounded.DarkMode,
+        active = systemStatus.darkModeEnabled,
+        onClick = {
+            controller.openDarkModeSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openDarkModeSettings()
+            onClosePanel()
+        }
+    )
+    TileId.NFC -> ResolvedTileSpec(
+        title = context.getString(R.string.tile_nfc),
+        subtitle = context.getString(if (systemStatus.nfcEnabled) R.string.state_on else R.string.state_off),
+        icon = Icons.Rounded.Nfc,
+        active = systemStatus.nfcEnabled,
+        onClick = {
+            if (controller.openNfcSettings()) {
+                onClosePanel()
+            } else {
+                onFeedback(context.getString(R.string.msg_nfc_unavailable))
+            }
+        },
+        onLongClick = {
+            if (controller.openNfcSettings()) {
+                onClosePanel()
+            } else {
+                onFeedback(context.getString(R.string.msg_nfc_unavailable))
+            }
+        }
+    )
+    TileId.DATA_SAVER -> ResolvedTileSpec(
+        title = context.getString(R.string.tile_data_saver),
+        subtitle = context.getString(if (systemStatus.dataSaverEnabled) R.string.state_data_saver_on else R.string.state_off),
+        icon = Icons.Rounded.DataSaverOn,
+        active = systemStatus.dataSaverEnabled,
+        onClick = {
+            controller.openDataSaverSettings()
+            onClosePanel()
+        },
+        onLongClick = {
+            controller.openDataSaverSettings()
+            onClosePanel()
         }
     )
 }

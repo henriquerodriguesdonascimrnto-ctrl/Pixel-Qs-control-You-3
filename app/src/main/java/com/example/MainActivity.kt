@@ -336,12 +336,6 @@ class MainActivity : ComponentActivity() {
                                                 onResetPanelOpacity = {
                                                     viewModel.resetPanelOpacity()
                                                 },
-                                                onChangeTileExpandStrength = {
-                                                    viewModel.setTileExpandStrength(it)
-                                                },
-                                                onResetTileExpandStrength = {
-                                                    viewModel.resetTileExpandStrength()
-                                                },
                                                 onChangeAnimationSpeed = {
                                                     viewModel.setAnimationSpeed(it)
                                                 },
@@ -423,8 +417,11 @@ class MainActivity : ComponentActivity() {
                                     tileHeightDp = prefs.tileHeightDp,
                                     brightnessHeightDp = prefs.brightnessHeightDp,
                                     panelOpacity = prefs.panelOpacity,
-                                    tileExpandStrength = prefs.tileExpandStrength,
                                     animationSpeed = prefs.animationSpeed,
+                                    pinnedThirdPartyTiles = prefs.pinnedThirdPartyTiles,
+                                    onToggleThirdPartyTile = { key ->
+                                        viewModel.togglePinnedThirdPartyTile(key)
+                                    },
                                     onRequestBluetoothPermission = requestBluetoothPermission,
                                     onUpdateTileLayout = { updated ->
                                         viewModel.updateTileLayout(updated)

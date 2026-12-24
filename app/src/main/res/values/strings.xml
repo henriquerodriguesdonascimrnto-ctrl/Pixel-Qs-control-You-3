@@ -75,8 +75,6 @@
     <string name="settings_dimensions_reset">Reset default</string>
     <string name="settings_opacity_label">Background opacity</string>
     <string name="settings_opacity_reset">Restore default</string>
-    <string name="settings_tile_expand_label">Tile expansion strength</string>
-    <string name="settings_tile_expand_desc">Temporary calibration (0.05 to 0.50) for testing tile press expansion</string>
     <string name="settings_anim_speed_title">Animation speed</string>
     <string name="settings_anim_speed_desc">Tune Control Center open, close, and expand responsiveness</string>
     <string name="anim_speed_standard">Standard (60 FPS)</string>
@@ -166,10 +164,9 @@
     <string name="state_dns_sub">ADNS • Network</string>
 
     <!-- Tile Titles -->
-    <string name="tile_wifi">Wi-Fi</string>
+    <string name="tile_wifi">Internet</string>
     <string name="tile_bluetooth">Bluetooth</string>
     <string name="tile_flashlight">Flashlight</string>
-    <string name="tile_mobile_data">Mobile data</string>
     <string name="tile_dnd">Do Not Disturb</string>
     <string name="tile_dnd_short">DND</string>
     <string name="tile_airplane">Airplane</string>
@@ -188,6 +185,14 @@
     <string name="tile_private_dns">Private DNS</string>
     <string name="tile_color_inversion">Color invert</string>
     <string name="tile_calculator">Calculator</string>
+    <string name="tile_nfc">NFC</string>
+    <string name="tile_auto_brightness">Auto brightness</string>
+    <string name="tile_dark_mode">Dark theme</string>
+    <string name="tile_data_saver">Data Saver</string>
+    <string name="state_data_saver_on">Saving data</string>
+    <string name="state_dark_mode_on">Dark</string>
+    <string name="state_light_mode">Light</string>
+    <string name="state_mobile_data_sub">Mobile data</string>
     <string name="tile_empty_page">No tiles on this page</string>
 
     <!-- Footer / Edit Mode / Feedback -->
@@ -209,7 +214,10 @@
     <string name="edit_close_options">Close options</string>
     <string name="edit_banner">Edit Mode • Tap any tile to edit (up to 4x4 per page)</string>
     <string name="edit_available_fmt">Available tiles (tap to add to Page %1$d):</string>
-    <string name="edit_all_visible">All 16 tiles are visible in the grid.</string>
+    <string name="edit_all_visible">All native tiles are visible in the grid.</string>
+    <string name="edit_third_party_tiles">App tiles (tap to add/remove):</string>
+    <string name="edit_third_party_empty">No third-party Quick Settings tiles found.</string>
+    <string name="edit_third_party_section">App shortcuts</string>
     <string name="edit_restore">Restore</string>
     <string name="edit_done">Done</string>
     <string name="power_title">Power Menu</string>
@@ -237,6 +245,8 @@
     <string name="msg_calc_missing">Calculator app not found</string>
     <string name="msg_torch_unavailable">Flashlight unavailable on this device</string>
     <string name="msg_torch_error">Could not toggle flashlight</string>
+    <string name="msg_nfc_unavailable">NFC unavailable on this device</string>
+    <string name="msg_third_party_removed">App tile removed</string>
     <string name="msg_bt_perm_needed">Grant Bluetooth permission in app settings</string>
     <string name="msg_bt_fallback_settings">System restricted direct toggle — opened Bluetooth settings</string>
     <string name="msg_backup_export_ok">Backup saved successfully!</string>

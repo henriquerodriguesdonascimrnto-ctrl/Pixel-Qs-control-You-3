@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,8 +41,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -50,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.system.ThirdPartyQsTile
 import com.example.ui.theme.PixelQsThemeTokens
 
 private val FastColorTween = tween<androidx.compose.ui.graphics.Color>(durationMillis = 160, easing = FastOutSlowInEasing)
@@ -72,6 +79,7 @@ fun ExpressiveLargeTile(
     modifier: Modifier = Modifier,
     height: Dp = 64.dp,
     editMode: Boolean = false,
+    iconRotationDegrees: Float? = null,
     onLongClick: (() -> Unit)? = null,
     onPressChanged: (Boolean) -> Unit = {},
     testTag: String = "qs_tile_large"
@@ -142,12 +150,28 @@ fun ExpressiveLargeTile(
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(iconSize)
-            )
+            if (iconRotationDegrees != null) {
+                val animatedIconRotation by animateFloatAsState(
+                    targetValue = iconRotationDegrees,
+                    animationSpec = spring(dampingRatio = 0.66f, stiffness = 340f),
+                    label = "tile_icon_rot_large"
+                )
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier
+                        .size(iconSize)
+                        .graphicsLayer { rotationZ = animatedIconRotation }
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(iconSize)
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -201,6 +225,7 @@ fun ExpressiveSmallTile(
     modifier: Modifier = Modifier,
     height: Dp = 64.dp,
     editMode: Boolean = false,
+    iconRotationDegrees: Float? = null,
     onLongClick: (() -> Unit)? = null,
     onPressChanged: (Boolean) -> Unit = {},
     testTag: String = "qs_tile_small"
@@ -264,12 +289,28 @@ fun ExpressiveSmallTile(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(iconSize)
-        )
+        if (iconRotationDegrees != null) {
+            val animatedIconRotation by animateFloatAsState(
+                targetValue = iconRotationDegrees,
+                animationSpec = spring(dampingRatio = 0.66f, stiffness = 340f),
+                label = "tile_icon_rot_small"
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer { rotationZ = animatedIconRotation }
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(iconSize)
+            )
+        }
         if (editMode) {
             Box(
                 modifier = Modifier
@@ -382,6 +423,97 @@ fun ExpressiveCompactPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+/**
+ * Compact 1-column tile displaying a discovered third-party app's Quick Settings TileService icon.
+ * Tapping launches the owning app and auto-closes the Control Center (or unpins in edit mode).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ThirdPartyQsTileItem(
+    tile: ThirdPartyQsTile,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 64.dp,
+    editMode: Boolean = false,
+    onPressChanged: (Boolean) -> Unit = {},
+    testTag: String = "qs_tile_third_party"
+) {
+    val tokens = PixelQsThemeTokens.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cornerRadius = (height / 2f).coerceAtLeast(24.dp)
+    val iconSize = (height * 0.38f).coerceIn(22.dp, 28.dp)
+    val shape = RoundedCornerShape(cornerRadius)
+    val containerColor = tokens.overlayTileInactive.copy(alpha = 0.55f)
+    val contentColor = tokens.overlayOnTileInactive
+
+    val imageBitmap = remember(tile.componentKey, tile.icon) {
+        tile.icon?.asImageBitmap()
+    }
+
+    LaunchedEffect(isPressed) {
+        onPressChanged(isPressed)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPressChanged(false) }
+    }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .clip(shape)
+            .background(containerColor)
+            .then(
+                if (editMode) Modifier.border(2.dp, tokens.accentPrimary, shape)
+                else Modifier
+            )
+            .testTag(testTag)
+            .semantics { contentDescription = tile.label }
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true),
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (imageBitmap != null) {
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                colorFilter = if (tile.isServiceIcon) ColorFilter.tint(contentColor) else null,
+                modifier = Modifier.size(iconSize)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Apps,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+        if (editMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accentPrimary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.edit_remove),
+                    tint = tokens.onAccentPrimary,
+                    modifier = Modifier.size(10.dp)
+                )
+            }
         }
     }
 }

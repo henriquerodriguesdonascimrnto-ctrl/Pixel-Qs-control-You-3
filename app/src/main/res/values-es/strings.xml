@@ -75,8 +75,6 @@
     <string name="settings_dimensions_reset">Restaurar estándar</string>
     <string name="settings_opacity_label">Opacidad del fondo</string>
     <string name="settings_opacity_reset">Restaurar estándar</string>
-    <string name="settings_tile_expand_label">Intensidad de expansión de accesos</string>
-    <string name="settings_tile_expand_desc">Calibración temporal (0.05 a 0.50) para probar la expansión al tocar</string>
     <string name="settings_anim_speed_title">Velocidad de animaciones</string>
     <string name="settings_anim_speed_desc">Ajusta la respuesta al abrir, cerrar y expandir el Centro</string>
     <string name="anim_speed_standard">Estándar (60 FPS)</string>
@@ -166,10 +164,9 @@
     <string name="state_dns_sub">ADNS • Red</string>
 
     <!-- Títulos de Accesos -->
-    <string name="tile_wifi">Wi-Fi</string>
+    <string name="tile_wifi">Internet</string>
     <string name="tile_bluetooth">Bluetooth</string>
     <string name="tile_flashlight">Linterna</string>
-    <string name="tile_mobile_data">Datos móviles</string>
     <string name="tile_dnd">No molestar</string>
     <string name="tile_dnd_short">No molestar</string>
     <string name="tile_airplane">Modo avión</string>
@@ -188,6 +185,14 @@
     <string name="tile_private_dns">DNS Privado</string>
     <string name="tile_color_inversion">Inversión</string>
     <string name="tile_calculator">Calculadora</string>
+    <string name="tile_nfc">NFC</string>
+    <string name="tile_auto_brightness">Brillo auto</string>
+    <string name="tile_dark_mode">Tema oscuro</string>
+    <string name="tile_data_saver">Ahorro datos</string>
+    <string name="state_data_saver_on">Ahorrando</string>
+    <string name="state_dark_mode_on">Oscuro</string>
+    <string name="state_light_mode">Claro</string>
+    <string name="state_mobile_data_sub">Datos móviles</string>
     <string name="tile_empty_page">Sin bloques en esta página</string>
 
     <!-- Pie / Modo Edición / Avisos -->
@@ -209,7 +214,10 @@
     <string name="edit_close_options">Cerrar opciones</string>
     <string name="edit_banner">Modo Edición • Toca cualquier bloque (hasta 4x4 por página)</string>
     <string name="edit_available_fmt">Bloques disponibles (toca para añadir a Página %1$d):</string>
-    <string name="edit_all_visible">Los 16 bloques están visibles en la cuadrícula.</string>
+    <string name="edit_all_visible">Todos los accesos nativos están visibles en la cuadrícula.</string>
+    <string name="edit_third_party_tiles">Accesos de apps (toca para añadir o quitar):</string>
+    <string name="edit_third_party_empty">No se encontraron accesos rápidos de terceros.</string>
+    <string name="edit_third_party_section">Accesos de apps</string>
     <string name="edit_restore">Restaurar</string>
     <string name="edit_done">Listo</string>
     <string name="power_title">Menú de Apagado</string>
@@ -237,6 +245,8 @@
     <string name="msg_calc_missing">Calculadora no encontrada</string>
     <string name="msg_torch_unavailable">Linterna no disponible en este dispositivo</string>
     <string name="msg_torch_error">No se pudo cambiar la linterna</string>
+    <string name="msg_nfc_unavailable">NFC no disponible en este dispositivo</string>
+    <string name="msg_third_party_removed">Acceso de app eliminado</string>
     <string name="msg_bt_perm_needed">Concede el permiso de Bluetooth en los ajustes de la app</string>
     <string name="msg_bt_fallback_settings">El sistema restringió el cambio directo — abriendo ajustes de Bluetooth</string>
     <string name="msg_backup_export_ok">¡Copia de seguridad guardada!</string>

@@ -35,7 +35,7 @@ enum class TileId(@StringRes val titleRes: Int, val defaultLarge: Boolean, val d
     WIFI(R.string.tile_wifi, true, 0),
     BLUETOOTH(R.string.tile_bluetooth, true, 0),
     FLASHLIGHT(R.string.tile_flashlight, false, 0),
-    MOBILE_DATA(R.string.tile_mobile_data, false, 0),
+    AUTO_BRIGHTNESS(R.string.tile_auto_brightness, false, 0),
     DND(R.string.tile_dnd, true, 0),
     AIRPLANE(R.string.tile_airplane, false, 0),
     AUTO_ROTATE(R.string.tile_rotate, false, 0),
@@ -47,7 +47,10 @@ enum class TileId(@StringRes val titleRes: Int, val defaultLarge: Boolean, val d
     CAFFEINE(R.string.tile_caffeine, true, 1),
     PRIVATE_DNS(R.string.tile_private_dns, true, 1),
     COLOR_INVERSION(R.string.tile_color_inversion, false, 1),
-    CALCULATOR(R.string.tile_calculator, false, 1)
+    CALCULATOR(R.string.tile_calculator, false, 1),
+    DARK_MODE(R.string.tile_dark_mode, false, 1),
+    NFC(R.string.tile_nfc, false, 1),
+    DATA_SAVER(R.string.tile_data_saver, false, 1)
 }
 
 data class TilePlacement(
@@ -67,7 +70,7 @@ object TileLayoutDefaults {
         TilePlacement(TileId.WIFI, true, 0, 0, true),
         TilePlacement(TileId.BLUETOOTH, true, 0, 1, true),
         TilePlacement(TileId.FLASHLIGHT, false, 0, 2, true),
-        TilePlacement(TileId.MOBILE_DATA, false, 0, 3, true),
+        TilePlacement(TileId.AUTO_BRIGHTNESS, false, 0, 3, true),
         TilePlacement(TileId.DND, true, 0, 4, true),
         TilePlacement(TileId.AIRPLANE, false, 0, 5, true),
         TilePlacement(TileId.AUTO_ROTATE, false, 0, 6, true),
@@ -80,7 +83,10 @@ object TileLayoutDefaults {
         TilePlacement(TileId.CAFFEINE, true, 1, 0, true),
         TilePlacement(TileId.PRIVATE_DNS, true, 1, 1, true),
         TilePlacement(TileId.COLOR_INVERSION, false, 1, 2, true),
-        TilePlacement(TileId.CALCULATOR, false, 1, 3, true)
+        TilePlacement(TileId.CALCULATOR, false, 1, 3, true),
+        TilePlacement(TileId.DARK_MODE, false, 1, 4, true),
+        TilePlacement(TileId.NFC, false, 1, 5, true),
+        TilePlacement(TileId.DATA_SAVER, false, 1, 6, true)
     )
 
     fun serialize(items: List<TilePlacement>): String =
@@ -129,6 +135,11 @@ data class SystemStatus(
     val batterySaverEnabled: Boolean = false,
     val caffeineEnabled: Boolean = false,
     val colorInversionEnabled: Boolean = false,
+    val autoBrightnessEnabled: Boolean = false,
+    val darkModeEnabled: Boolean = false,
+    val nfcEnabled: Boolean = false,
+    val nfcAvailable: Boolean = false,
+    val dataSaverEnabled: Boolean = false,
     val brightness: Float = 0.65f,
     val battery: BatteryState = BatteryState()
 )
@@ -219,7 +230,6 @@ data class AppPrefsSnapshot(
     val tileHeightDp: Int = 64,
     val brightnessHeightDp: Int = 40,
     val panelOpacity: Float = 0.88f,
-    val tileExpandStrength: Float = 0.12f,
     val animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     val showTriggerGuide: Boolean = false,
     val serviceEnabled: Boolean = false,
@@ -227,5 +237,6 @@ data class AppPrefsSnapshot(
     val lastWallpaperHex: Int? = null,
     val lastColorUpdateMillis: Long = 0L,
     val tileLayout: List<TilePlacement> = TileLayoutDefaults.defaultPlacements(),
+    val pinnedThirdPartyTiles: List<String> = emptyList(),
     val prefsLoaded: Boolean = false
 )

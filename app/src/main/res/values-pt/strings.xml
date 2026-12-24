@@ -75,8 +75,6 @@
     <string name="settings_dimensions_reset">Restaurar padrão</string>
     <string name="settings_opacity_label">Opacidade do fundo</string>
     <string name="settings_opacity_reset">Restaurar Padrão</string>
-    <string name="settings_tile_expand_label">Intensidade da expansão dos atalhos</string>
-    <string name="settings_tile_expand_desc">Calibração temporária (0.05 a 0.50) para testar a expansão ao tocar</string>
     <string name="settings_anim_speed_title">Velocidade das Animações</string>
     <string name="settings_anim_speed_desc">Ajuste a fluidez ao abrir, fechar e expandir a Central</string>
     <string name="anim_speed_standard">Padrão (60 FPS)</string>
@@ -166,10 +164,9 @@
     <string name="state_dns_sub">ADNS • Rede</string>
 
     <!-- Títulos dos Atalhos -->
-    <string name="tile_wifi">Wi-Fi</string>
+    <string name="tile_wifi">Internet</string>
     <string name="tile_bluetooth">Bluetooth</string>
     <string name="tile_flashlight">Lanterna</string>
-    <string name="tile_mobile_data">Dados móveis</string>
     <string name="tile_dnd">Não perturbe</string>
     <string name="tile_dnd_short">Não perturbe</string>
     <string name="tile_airplane">Modo avião</string>
@@ -188,6 +185,14 @@
     <string name="tile_private_dns">DNS Privado</string>
     <string name="tile_color_inversion">Inversão</string>
     <string name="tile_calculator">Calculadora</string>
+    <string name="tile_nfc">NFC</string>
+    <string name="tile_auto_brightness">Brilho auto</string>
+    <string name="tile_dark_mode">Tema escuro</string>
+    <string name="tile_data_saver">Economia dados</string>
+    <string name="state_data_saver_on">Economizando</string>
+    <string name="state_dark_mode_on">Escuro</string>
+    <string name="state_light_mode">Claro</string>
+    <string name="state_mobile_data_sub">Dados móveis</string>
     <string name="tile_empty_page">Nenhum bloco nesta página</string>
 
     <!-- Rodapé / Modo de Edição / Feedback -->
@@ -209,7 +214,10 @@
     <string name="edit_close_options">Fechar opções</string>
     <string name="edit_banner">Modo de Edição • Toque em qualquer bloco (até 4x4 por página)</string>
     <string name="edit_available_fmt">Blocos disponíveis (toque p/ adicionar na Página %1$d):</string>
-    <string name="edit_all_visible">Todos os 16 blocos estão visíveis na grade.</string>
+    <string name="edit_all_visible">Todos os atalhos nativos estão visíveis na grade.</string>
+    <string name="edit_third_party_tiles">Atalhos de apps (toque p/ adicionar ou remover):</string>
+    <string name="edit_third_party_empty">Nenhum atalho rápido de terceiros encontrado.</string>
+    <string name="edit_third_party_section">Atalhos de apps</string>
     <string name="edit_restore">Restaurar</string>
     <string name="edit_done">Concluir</string>
     <string name="power_title">Menu de Energia</string>
@@ -237,6 +245,8 @@
     <string name="msg_calc_missing">Calculadora não encontrada</string>
     <string name="msg_torch_unavailable">Lanterna indisponível neste dispositivo</string>
     <string name="msg_torch_error">Não foi possível alternar a lanterna</string>
+    <string name="msg_nfc_unavailable">NFC indisponível neste dispositivo</string>
+    <string name="msg_third_party_removed">Atalho de app removido</string>
     <string name="msg_bt_perm_needed">Conceda a permissão de Bluetooth nas configurações do app</string>
     <string name="msg_bt_fallback_settings">O sistema restringiu a troca direta — abrindo ajustes do Bluetooth</string>
     <string name="msg_backup_export_ok">Backup salvo com sucesso!</string>

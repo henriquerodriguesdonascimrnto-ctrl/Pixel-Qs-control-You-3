@@ -116,8 +116,6 @@ fun SettingsScreen(
     onChangeBrightnessHeight: (Int) -> Unit,
     onChangePanelOpacity: (Float) -> Unit,
     onResetPanelOpacity: () -> Unit,
-    onChangeTileExpandStrength: (Float) -> Unit,
-    onResetTileExpandStrength: () -> Unit,
     onChangeAnimationSpeed: (AnimationSpeed) -> Unit,
     onResetDimensions: () -> Unit,
     onResetAllSettings: () -> Unit,
@@ -630,15 +628,6 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Temporary calibration Slider for tile press expansion (0.05f–0.50f, default 0.12f)
-            TileExpandCalibrationCard(
-                strength = prefs.tileExpandStrength,
-                onChangeStrength = onChangeTileExpandStrength,
-                onResetStrength = onResetTileExpandStrength
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             // Animation Speed selector (Standard 60 FPS / Fast / Disabled Instant)
             AnimationSpeedCard(
                 selectedSpeed = prefs.animationSpeed,
@@ -835,115 +824,6 @@ private fun NewFeatureBadge(modifier: Modifier = Modifier) {
             color = tokens.onAccentPrimary,
             maxLines = 1
         )
-    }
-}
-
-@Composable
-private fun TileExpandCalibrationCard(
-    strength: Float,
-    onChangeStrength: (Float) -> Unit,
-    onResetStrength: () -> Unit
-) {
-    val tokens = PixelQsThemeTokens.current
-    val safeVal = strength.coerceIn(
-        AppPreferences.MIN_TILE_EXPAND_STRENGTH,
-        AppPreferences.MAX_TILE_EXPAND_STRENGTH
-    )
-    val steppedPct = (safeVal * 100f).roundToInt().coerceIn(5, 50)
-    val defaultPct = (AppPreferences.DEFAULT_TILE_EXPAND_STRENGTH * 100f).roundToInt()
-    val formatted = String.format(java.util.Locale.US, "%.2f", steppedPct / 100f)
-    val isDefault = steppedPct == defaultPct
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(tokens.surfaceCard)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tokens.tileActive),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    tint = tokens.onTileActive,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_tile_expand_label),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.textPrimary
-                )
-                Text(
-                    text = stringResource(R.string.settings_tile_expand_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(tokens.tileActive)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "${formatted}f ($steppedPct%)",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = tokens.onTileActive
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Slider(
-                value = steppedPct.toFloat(),
-                onValueChange = { next ->
-                    val pct = next.roundToInt().coerceIn(5, 50)
-                    onChangeStrength(pct / 100f)
-                },
-                valueRange = 5f..50f,
-                steps = 44,
-                colors = SliderDefaults.colors(
-                    thumbColor = tokens.accentPrimary,
-                    activeTrackColor = tokens.accentPrimary,
-                    inactiveTrackColor = tokens.tileInactive
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("slider_tile_expand_strength")
-            )
-            OutlinedButton(
-                onClick = onResetStrength,
-                enabled = !isDefault,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("reset_tile_expand_strength_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_opacity_reset),
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-        }
     }
 }
 
