@@ -1,7 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,7 +11,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,10 +76,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.AnimationSpeed
 import com.example.data.MediaPlaybackState
 import com.example.data.NotificationActionItem
 import com.example.data.NotificationItem
 import com.example.ui.theme.PixelQsThemeTokens
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -108,16 +112,35 @@ fun NotificationsSection(
     onMediaOpenApp: () -> Unit = {},
     onMediaDismiss: () -> Unit = {},
     archProgressProvider: () -> Float = { 1f },
-    microBounceScaleProvider: () -> Float = { 1f },
-    microBounceYProvider: () -> Float = { 0f },
+    cascadeEpoch: Long = 0L,
+    animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     modifier: Modifier = Modifier,
     headerModifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
-    val archDropPx = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
+    val archDropPx = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
+    val sharedTimeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
+    // One-shot cascade tracking per Control Center open — NEVER re-triggers while scrolling!
+    val animatedKeys = remember(cascadeEpoch) { HashSet<String>(16) }
+    var cascadeActive by remember(cascadeEpoch) { mutableStateOf(cascadeEpoch > 0L) }
+    LaunchedEffect(cascadeEpoch, isPanelVisible) {
+        if (!isPanelVisible || animationSpeed == AnimationSpeed.DISABLED) {
+            cascadeActive = false
+        } else if (cascadeEpoch > 0L) {
+            cascadeActive = true
+            delay(if (animationSpeed == AnimationSpeed.STANDARD) 750L else 420L)
+            cascadeActive = false
+        }
+    }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && cascadeActive) {
+            cascadeActive = false
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Dynamic Media Player sits directly above notifications (aligned with 16dp tile margins)
+        // Dynamic Media Player sits directly above notifications (clean translationY + alpha only)
         AnimatedVisibility(
             visible = mediaState.isActive,
             enter = fadeIn(tween(180)),
@@ -129,12 +152,8 @@ fun NotificationsSection(
                     .padding(horizontal = 12.dp)
                     .graphicsLayer {
                         val arch = archProgressProvider()
-                        val ms = microBounceScaleProvider()
-                        val my = microBounceYProvider()
-                        alpha = (arch * 1.75f).coerceIn(0f, 1f)
-                        translationY = (1f - arch) * (archDropPx * 0.55f) + my * 0.8f
-                        scaleX = ms
-                        scaleY = ms
+                        alpha = (arch * 1.6f).coerceIn(0f, 1f)
+                        translationY = (1f - arch) * (archDropPx * 0.45f)
                     }
             ) {
                 SwipeableMediaPlayerCard(
@@ -172,7 +191,7 @@ fun NotificationsSection(
                 .graphicsLayer {
                     val arch = archProgressProvider()
                     translationY = (1f - arch) * archDropPx
-                    alpha = (arch * 1.6f).coerceIn(0f, 1f)
+                    alpha = (arch * 1.5f).coerceIn(0f, 1f)
                 }
                 .clip(sheetShape)
                 .background(sheetFill)
@@ -181,14 +200,7 @@ fun NotificationsSection(
         ) {
             when {
                 !hasListenerAccess -> {
-                    Box(
-                        modifier = headerModifier.graphicsLayer {
-                            val ms = microBounceScaleProvider()
-                            scaleX = ms
-                            scaleY = ms
-                            translationY = microBounceYProvider()
-                        }
-                    ) {
+                    Box(modifier = headerModifier) {
                         SolidEmptyNotificationCard(
                             icon = Icons.Rounded.NotificationsOff,
                             title = stringResource(R.string.notif_access_off_title),
@@ -199,14 +211,7 @@ fun NotificationsSection(
                     }
                 }
                 notifications.isEmpty() && !mediaState.isActive -> {
-                    Box(
-                        modifier = headerModifier.graphicsLayer {
-                            val ms = microBounceScaleProvider()
-                            scaleX = ms
-                            scaleY = ms
-                            translationY = microBounceYProvider()
-                        }
-                    ) {
+                    Box(modifier = headerModifier) {
                         SolidEmptyNotificationCard(
                             icon = Icons.Rounded.Notifications,
                             title = stringResource(R.string.notif_empty_title),
@@ -227,17 +232,67 @@ fun NotificationsSection(
                                 else mod
                             }
                     ) {
-                        items(items = notifications, key = { it.key }) { item ->
+                        itemsIndexed(
+                            items = notifications,
+                            key = { _, item -> item.key },
+                            contentType = { _, _ -> "notification_card" }
+                        ) { index, item ->
+                            val shouldCascade = cascadeActive &&
+                                index < 8 &&
+                                isPanelVisible &&
+                                animationSpeed != AnimationSpeed.DISABLED &&
+                                animatedKeys.add(item.key)
+
+                            val entryScale = remember(cascadeEpoch, item.key) {
+                                Animatable(if (shouldCascade) 0.94f else 1f)
+                            }
+                            val entryAlpha = remember(cascadeEpoch, item.key) {
+                                Animatable(if (shouldCascade) 0f else 1f)
+                            }
+
+                            LaunchedEffect(cascadeEpoch, item.key) {
+                                if (shouldCascade) {
+                                    val staggerStepMs = if (animationSpeed == AnimationSpeed.STANDARD) 58L else 32L
+                                    val alphaMs = if (animationSpeed == AnimationSpeed.STANDARD) 180 else 110
+                                    val zoomPeakMs = if (animationSpeed == AnimationSpeed.STANDARD) 140 else 85
+                                    delay(index * staggerStepMs)
+                                    val aJob = launch {
+                                        entryAlpha.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = tween(durationMillis = alphaMs, easing = FastOutSlowInEasing)
+                                        )
+                                    }
+                                    val sJob = launch {
+                                        entryScale.animateTo(
+                                            targetValue = 1.022f,
+                                            animationSpec = tween(durationMillis = zoomPeakMs, easing = FastOutSlowInEasing)
+                                        )
+                                        entryScale.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.72f,
+                                                stiffness = 440f,
+                                                visibilityThreshold = 0.001f
+                                            )
+                                        )
+                                        entryScale.snapTo(1f)
+                                    }
+                                    aJob.join()
+                                    sJob.join()
+                                }
+                            }
+
                             Box(
                                 modifier = Modifier.graphicsLayer {
-                                    val ms = microBounceScaleProvider()
-                                    scaleX = ms
-                                    scaleY = ms
-                                    translationY = microBounceYProvider()
+                                    val s = entryScale.value
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = entryAlpha.value
                                 }
                             ) {
                                 SwipeableNotificationCard(
                                     item = item,
+                                    timeFormatter = sharedTimeFormatter,
                                     onClick = { onNotificationClick(item) },
                                     onAction = { action -> onNotificationAction(item, action) },
                                     onSendReply = { action, text -> onSendInlineReply(item, action, text) },
@@ -247,16 +302,10 @@ fun NotificationsSection(
                         }
 
                         // Compact QPR1 bottom footer: [History pill]  [ Clear all wide pill ]  [Settings pill]
-                        item(key = "notif_bottom_actions") {
+                        item(key = "notif_bottom_actions", contentType = "notification_footer") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .graphicsLayer {
-                                        val ms = microBounceScaleProvider()
-                                        scaleX = ms
-                                        scaleY = ms
-                                        translationY = microBounceYProvider() * 0.7f
-                                    }
                                     .padding(top = 4.dp, bottom = 18.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -430,6 +479,7 @@ private fun SolidEmptyNotificationCard(
 @Composable
 private fun SwipeableNotificationCard(
     item: NotificationItem,
+    timeFormatter: SimpleDateFormat,
     onClick: () -> Unit,
     onAction: (NotificationActionItem) -> Unit,
     onSendReply: (NotificationActionItem, String) -> Unit,
@@ -461,12 +511,13 @@ private fun SwipeableNotificationCard(
     val formattedTime = when {
         diffMin < 1 -> stringResource(R.string.notif_now)
         diffMin < 60 -> stringResource(R.string.notif_min_fmt, diffMin.toInt())
-        else -> remember(item.postTime) {
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.postTime))
+        else -> remember(item.postTime, timeFormatter) {
+            timeFormatter.format(Date(item.postTime))
         }
     }
-
-    val cardAlpha = remember { 1f }
+    val cachedIconBitmap = remember(item.key, item.icon) {
+        item.icon?.asImageBitmap()
+    }
 
     // Clean transparent background on swipe — NO red/pink background, NO trash icon
     SwipeToDismissBox(
@@ -477,15 +528,14 @@ private fun SwipeableNotificationCard(
             Box(modifier = Modifier.background(Color.Transparent))
         }
     ) {
-        val offsetFade = runCatching {
-            val offset = dismissState.requireOffset()
-            (1f - (abs(offset) / 480f)).coerceIn(0.18f, 1f)
-        }.getOrDefault(cardAlpha)
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { alpha = offsetFade }
+                // Read swipe offset strictly inside Draw phase (graphicsLayer) to avoid recomposition during scroll/swipe
+                .graphicsLayer {
+                    val offset = runCatching { dismissState.requireOffset() }.getOrDefault(0f)
+                    alpha = (1f - (abs(offset) / 480f)).coerceIn(0.18f, 1f)
+                }
                 .clip(RoundedCornerShape(24.dp))
                 .background(tokens.overlayTileInactive)
                 .testTag("notification_card_${item.packageName}")
@@ -499,9 +549,9 @@ private fun SwipeableNotificationCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                if (item.icon != null) {
+                if (cachedIconBitmap != null) {
                     Image(
-                        bitmap = item.icon.asImageBitmap(),
+                        bitmap = cachedIconBitmap,
                         contentDescription = item.appName,
                         modifier = Modifier
                             .padding(top = 2.dp)
@@ -566,20 +616,13 @@ private fun SwipeableNotificationCard(
                     }
                 }
 
-                // Flat horizontal pill expand/collapse (^ / v) button matching Android 16 QPR1
-                val expandInteraction = remember { MutableInteractionSource() }
-                val isExpandPressed by expandInteraction.collectIsPressedAsState()
-                val expandScale by animateFloatAsState(
-                    targetValue = if (isExpandPressed) 0.88f else 1f,
-                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 400f),
-                    label = "notif_expand_spring"
-                )
+                // Lightweight expand/collapse (^ / v) pill with Material ripple (no per-card animation coroutine)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("notif_expand_button_${item.packageName}")
                         .clickable(
-                            interactionSource = expandInteraction,
+                            interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(bounded = false, radius = 22.dp),
                             role = Role.Button,
                             onClick = {
@@ -592,10 +635,6 @@ private fun SwipeableNotificationCard(
                     Box(
                         modifier = Modifier
                             .padding(top = 2.dp)
-                            .graphicsLayer {
-                                scaleX = expandScale
-                                scaleY = expandScale
-                            }
                             .size(width = 34.dp, height = 22.dp)
                             .clip(CircleShape)
                             .background(tokens.overlayOnTileInactive.copy(alpha = 0.12f)),

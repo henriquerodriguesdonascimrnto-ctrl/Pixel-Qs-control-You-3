@@ -303,12 +303,10 @@ fun ControlCenterOverlayHost(
     val initialProgress = if (openedFromDrag) STAGE_CLOSED else if (initialStage >= 2) STAGE_TWO else STAGE_ONE
     val panelProgress = remember { Animatable(initialProgress) }
 
-    // 3-stage Stage 1 entrance choreography (GPU graphicsLayer only — zero recompositions / zero layout passes)
+    // Clean Stage 1 entrance state (GPU graphicsLayer only — zero recompositions / zero layout passes)
     val archProgress = remember { Animatable(1f) }
-    val microBounceScale = remember { Animatable(1f) }
-    val microBounceY = remember { Animatable(0f) }
     var entranceJob by remember { mutableStateOf<Job?>(null) }
-    val microHopPx = remember(density) { with(density) { 4.5.dp.toPx() } }
+    var notifCascadeEpoch by remember { mutableLongStateOf(0L) }
 
     var dragStartStage by remember { mutableIntStateOf(if (initialStage >= 2) 2 else 1) }
     var dragTotalY by remember { mutableFloatStateOf(0f) }
@@ -376,47 +374,18 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    val archHopSpring: AnimationSpec<Float> = remember(animationSpeed) {
+    // Clean, critically-damped glide for the notifications arch (no bounce on non-notification chrome)
+    val archGlideSpring: AnimationSpec<Float> = remember(animationSpeed) {
         when (animationSpeed) {
             AnimationSpeed.STANDARD -> spring(
-                dampingRatio = 0.66f,
-                stiffness = 340f,
+                dampingRatio = 0.94f,
+                stiffness = 400f,
                 visibilityThreshold = 0.002f
             )
             AnimationSpeed.FAST -> spring(
-                dampingRatio = 0.72f,
-                stiffness = 560f,
+                dampingRatio = 0.96f,
+                stiffness = 620f,
                 visibilityThreshold = 0.003f
-            )
-            AnimationSpeed.DISABLED -> snap()
-        }
-    }
-    val microSettleScaleSpring: AnimationSpec<Float> = remember(animationSpeed) {
-        when (animationSpeed) {
-            AnimationSpeed.STANDARD -> spring(
-                dampingRatio = 0.56f,
-                stiffness = 440f,
-                visibilityThreshold = 0.001f
-            )
-            AnimationSpeed.FAST -> spring(
-                dampingRatio = 0.64f,
-                stiffness = 680f,
-                visibilityThreshold = 0.001f
-            )
-            AnimationSpeed.DISABLED -> snap()
-        }
-    }
-    val microSettleYSpring: AnimationSpec<Float> = remember(animationSpeed) {
-        when (animationSpeed) {
-            AnimationSpeed.STANDARD -> spring(
-                dampingRatio = 0.58f,
-                stiffness = 440f,
-                visibilityThreshold = 0.05f
-            )
-            AnimationSpeed.FAST -> spring(
-                dampingRatio = 0.66f,
-                stiffness = 680f,
-                visibilityThreshold = 0.05f
             )
             AnimationSpeed.DISABLED -> snap()
         }
@@ -427,59 +396,29 @@ fun ControlCenterOverlayHost(
         entranceJob = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             archProgress.snapTo(1f)
-            microBounceScale.snapTo(1f)
-            microBounceY.snapTo(0f)
         }
     }
 
     fun launchStage1Entrance(fromDragRelease: Boolean) {
         entranceJob?.cancel()
+        notifCascadeEpoch++
         if (animationSpeed == AnimationSpeed.DISABLED) {
             resetEntranceInstant()
             return
         }
         val archDelayMs = when {
-            fromDragRelease && animationSpeed == AnimationSpeed.STANDARD -> 25L
-            fromDragRelease -> 15L
-            animationSpeed == AnimationSpeed.STANDARD -> 70L
-            else -> 40L
+            fromDragRelease && animationSpeed == AnimationSpeed.STANDARD -> 20L
+            fromDragRelease -> 10L
+            animationSpeed == AnimationSpeed.STANDARD -> 55L
+            else -> 30L
         }
-        val microDelayMs = if (animationSpeed == AnimationSpeed.STANDARD) 115L else 65L
-        val microPeakMs = if (animationSpeed == AnimationSpeed.STANDARD) 95 else 60
-        val archStart = if (fromDragRelease) 0.42f else 0f
+        val archStart = if (fromDragRelease) 0.48f else 0f
 
         entranceJob = scope.launch {
             archProgress.snapTo(archStart)
-            microBounceScale.snapTo(0.98f)
-            microBounceY.snapTo(0f)
-
-            // Stage 2: rounded notifications arch rises and settles with a gentle spring hop
             delay(archDelayMs)
-            launch {
-                archProgress.animateTo(1f, archHopSpring)
-                archProgress.snapTo(1f)
-            }
-
-            // Stage 3: subtle, clearly perceptible micro-bounce (0.98 -> 1.013 -> 1.0) + tiny hop
-            delay(microDelayMs)
-            val sJob = launch {
-                microBounceScale.animateTo(
-                    targetValue = 1.013f,
-                    animationSpec = tween(durationMillis = microPeakMs, easing = FastOutSlowInEasing)
-                )
-                microBounceScale.animateTo(targetValue = 1f, animationSpec = microSettleScaleSpring)
-                microBounceScale.snapTo(1f)
-            }
-            val yJob = launch {
-                microBounceY.animateTo(
-                    targetValue = -microHopPx,
-                    animationSpec = tween(durationMillis = microPeakMs, easing = FastOutSlowInEasing)
-                )
-                microBounceY.animateTo(targetValue = 0f, animationSpec = microSettleYSpring)
-                microBounceY.snapTo(0f)
-            }
-            sJob.join()
-            yJob.join()
+            archProgress.animateTo(1f, archGlideSpring)
+            archProgress.snapTo(1f)
         }
     }
 
@@ -507,16 +446,12 @@ fun ControlCenterOverlayHost(
                 val startProgress = (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
                 panelProgress.snapTo(startProgress)
                 archProgress.snapTo(0.45f)
-                microBounceScale.snapTo(0.985f)
-                microBounceY.snapTo(0f)
             } else {
                 panelProgress.snapTo(if (openedFromDrag) 0.12f else STAGE_CLOSED)
                 if (targetStage == STAGE_ONE) {
                     launchStage1Entrance(fromDragRelease = openedFromDrag)
                 } else {
                     archProgress.snapTo(1f)
-                    microBounceScale.snapTo(1f)
-                    microBounceY.snapTo(0f)
                 }
                 settleJob = scope.launch {
                     try {
@@ -563,8 +498,6 @@ fun ControlCenterOverlayHost(
             dragTotalY = 0f
             panelProgress.snapTo(STAGE_CLOSED)
             archProgress.snapTo(1f)
-            microBounceScale.snapTo(1f)
-            microBounceY.snapTo(0f)
         }
     }
 
@@ -779,6 +712,10 @@ fun ControlCenterOverlayHost(
                 if (!gesturesEnabled || source != NestedScrollSource.UserInput || available.y == 0f) {
                     return Offset.Zero
                 }
+                // Avoid closing the panel when overscrolling down at the bottom of the notification list
+                if (panelProgress.value == STAGE_ONE && available.y < 0f) {
+                    return Offset.Zero
+                }
                 applyPanelDrag(available.y)
                 return Offset(0f, available.y)
             }
@@ -948,19 +885,11 @@ fun ControlCenterOverlayHost(
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(top = 12.dp)
         ) {
-            // 1. Static Pre-measured Header (Stage 1 entrance first + tiny Stage 3 settle)
+            // 1. Static Pre-measured Header (clean entrance via root translationY + alpha only)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .graphicsLayer {
-                        val ms = microBounceScale.value
-                        val my = microBounceY.value * 0.45f
-                        val effScale = 1f + (ms - 1f) * 0.40f
-                        scaleX = effScale
-                        scaleY = effScale
-                        translationY = my
-                    }
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
                         keys = "unified_header",
@@ -1173,17 +1102,7 @@ fun ControlCenterOverlayHost(
 
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .graphicsLayer {
-                                                    val s = microBounceScale.value
-                                                    val y = microBounceY.value
-                                                    val rowFactor = if (rowIdx == 0) 1f else 0.78f
-                                                    val effScale = 1f + (s - 1f) * rowFactor
-                                                    scaleX = effScale
-                                                    scaleY = effScale
-                                                    translationY = y * rowFactor
-                                                }
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
                                             rowItems.forEachIndexed { itemIdx, placement ->
                                                 val animatedWeight by animateFloatAsState(
@@ -1538,8 +1457,8 @@ fun ControlCenterOverlayHost(
                         PixelNotificationListener.dismissCurrentMedia()
                     },
                     archProgressProvider = { archProgress.value },
-                    microBounceScaleProvider = { microBounceScale.value },
-                    microBounceYProvider = { microBounceY.value },
+                    cascadeEpoch = notifCascadeEpoch,
+                    animationSpeed = animationSpeed,
                     headerModifier = Modifier.panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
                         keys = "unified_notif_header",
