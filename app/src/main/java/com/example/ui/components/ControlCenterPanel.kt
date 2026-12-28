@@ -334,6 +334,7 @@ fun ControlCenterOverlayHost(
 
     val notificationsListState = rememberLazyListState()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    var listConsumedInGesture by remember { mutableStateOf(false) }
 
     // Cached permission flags — refreshed only on panel open / 15s tick, NEVER during drag
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -431,6 +432,7 @@ fun ControlCenterOverlayHost(
             entranceJob = null
             isClosing = false
             isDragging = false
+            listConsumedInGesture = false
             dragTotalY = 0f
             editMode = false
             editingTile = null
@@ -495,9 +497,16 @@ fun ControlCenterOverlayHost(
             entranceJob = null
             isDragging = false
             isClosing = false
+            listConsumedInGesture = false
             dragTotalY = 0f
             panelProgress.snapTo(STAGE_CLOSED)
             archProgress.snapTo(1f)
+        }
+    }
+
+    LaunchedEffect(notificationsListState.isScrollInProgress) {
+        if (!notificationsListState.isScrollInProgress) {
+            listConsumedInGesture = false
         }
     }
 
@@ -641,7 +650,7 @@ fun ControlCenterOverlayHost(
             else -> {
                 // Deliberate second pull starting from settled Stage 1
                 when {
-                    velocityYPx < -550f || (totalDy < -32f && cur < 0.92f) -> closeDirectly(velocityYPx)
+                    velocityYPx < -450f || cur < 0.86f || (velocityYPx <= 150f && totalDy < -28f) -> closeDirectly(velocityYPx)
                     velocityYPx > 650f || cur > 1.28f || (velocityYPx >= -150f && totalDy > 36f) -> {
                         settleTo(STAGE_TWO, velocityYPx)
                     }
@@ -687,11 +696,16 @@ fun ControlCenterOverlayHost(
                 val dy = available.y
                 if (dy == 0f) return Offset.Zero
 
+                // Keep dragging the panel smoothly (up or down) once a panel drag is active
+                if (isDragging) {
+                    applyPanelDrag(dy)
+                    return Offset(0f, dy)
+                }
                 if (panelProgress.value > STAGE_ONE && dy < 0f) {
                     applyPanelDrag(dy)
                     return Offset(0f, dy)
                 }
-                if (panelProgress.value < STAGE_ONE && dy > 0f) {
+                if (panelProgress.value < STAGE_ONE) {
                     applyPanelDrag(dy)
                     return Offset(0f, dy)
                 }
@@ -709,11 +723,15 @@ fun ControlCenterOverlayHost(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (!gesturesEnabled || source != NestedScrollSource.UserInput || available.y == 0f) {
+                if (!gesturesEnabled || source != NestedScrollSource.UserInput) {
                     return Offset.Zero
                 }
-                // Avoid closing the panel when overscrolling down at the bottom of the notification list
-                if (panelProgress.value == STAGE_ONE && available.y < 0f) {
+                if (consumed.y != 0f) {
+                    listConsumedInGesture = true
+                }
+                if (available.y == 0f) return Offset.Zero
+                // Avoid abruptly closing on bottom overscroll during the same continuous list scroll gesture
+                if (panelProgress.value == STAGE_ONE && available.y < 0f && listConsumedInGesture) {
                     return Offset.Zero
                 }
                 applyPanelDrag(available.y)
@@ -724,6 +742,7 @@ fun ControlCenterOverlayHost(
                 val p = panelProgress.value
                 val midState = p > STAGE_CLOSED && p < STAGE_TWO && p != STAGE_ONE
                 if (isDragging || midState) {
+                    listConsumedInGesture = false
                     settleDrag(available.y)
                     return available
                 }
@@ -731,10 +750,12 @@ fun ControlCenterOverlayHost(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                listConsumedInGesture = false
                 val p = panelProgress.value
                 val midState = p > STAGE_CLOSED && p < STAGE_TWO && p != STAGE_ONE
                 if (isDragging || midState) {
                     settleDrag(available.y)
+                    return available
                 }
                 return Velocity.Zero
             }

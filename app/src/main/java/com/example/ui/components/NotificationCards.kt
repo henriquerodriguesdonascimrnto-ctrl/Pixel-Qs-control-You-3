@@ -150,6 +150,7 @@ fun NotificationsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
+                    .then(headerModifier)
                     .graphicsLayer {
                         val arch = archProgressProvider()
                         alpha = (arch * 1.6f).coerceIn(0f, 1f)
@@ -184,7 +185,7 @@ fun NotificationsSection(
             Color.White.copy(alpha = 0.16f)
         }
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = true)
@@ -195,43 +196,58 @@ fun NotificationsSection(
                 }
                 .clip(sheetShape)
                 .background(sheetFill)
-                .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 0.dp)
                 .testTag("notifications_arch_sheet")
         ) {
-            when {
-                !hasListenerAccess -> {
-                    Box(modifier = headerModifier) {
-                        SolidEmptyNotificationCard(
-                            icon = Icons.Rounded.NotificationsOff,
-                            title = stringResource(R.string.notif_access_off_title),
-                            subtitle = stringResource(R.string.notif_access_off_desc),
-                            actionLabel = stringResource(R.string.notif_grant_button),
-                            onAction = onGrantAccess
-                        )
+            // Top rounded arch handle zone so dragging up/down on the top lip always moves the panel
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .then(headerModifier)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = true)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 0.dp)
+            ) {
+                when {
+                    !hasListenerAccess -> {
+                        Box(modifier = Modifier.fillMaxSize().then(headerModifier)) {
+                            SolidEmptyNotificationCard(
+                                icon = Icons.Rounded.NotificationsOff,
+                                title = stringResource(R.string.notif_access_off_title),
+                                subtitle = stringResource(R.string.notif_access_off_desc),
+                                actionLabel = stringResource(R.string.notif_grant_button),
+                                onAction = onGrantAccess
+                            )
+                        }
                     }
-                }
-                notifications.isEmpty() && !mediaState.isActive -> {
-                    Box(modifier = headerModifier) {
-                        SolidEmptyNotificationCard(
-                            icon = Icons.Rounded.Notifications,
-                            title = stringResource(R.string.notif_empty_title),
-                            subtitle = stringResource(R.string.notif_empty_desc),
-                            actionLabel = null,
-                            onAction = null
-                        )
+                    notifications.isEmpty() && !mediaState.isActive -> {
+                        Box(modifier = Modifier.fillMaxSize().then(headerModifier)) {
+                            SolidEmptyNotificationCard(
+                                icon = Icons.Rounded.Notifications,
+                                title = stringResource(R.string.notif_empty_title),
+                                subtitle = stringResource(R.string.notif_empty_desc),
+                                actionLabel = null,
+                                onAction = null
+                            )
+                        }
                     }
-                }
-                notifications.isNotEmpty() -> {
-                    LazyColumn(
-                        state = listState,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .let { mod ->
-                                if (nestedScrollConnection != null) mod.nestedScroll(nestedScrollConnection)
-                                else mod
-                            }
-                    ) {
+                    notifications.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize().then(headerModifier))
+                    }
+                    else -> {
+                        LazyColumn(
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .let { mod ->
+                                    if (nestedScrollConnection != null) mod.nestedScroll(nestedScrollConnection)
+                                    else mod
+                                }
+                        ) {
                         itemsIndexed(
                             items = notifications,
                             key = { _, item -> item.key },
@@ -405,6 +421,7 @@ fun NotificationsSection(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
