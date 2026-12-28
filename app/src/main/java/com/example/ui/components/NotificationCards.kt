@@ -107,10 +107,14 @@ fun NotificationsSection(
     onMediaOpenOutput: () -> Unit = {},
     onMediaOpenApp: () -> Unit = {},
     onMediaDismiss: () -> Unit = {},
+    archProgressProvider: () -> Float = { 1f },
+    microBounceScaleProvider: () -> Float = { 1f },
+    microBounceYProvider: () -> Float = { 0f },
     modifier: Modifier = Modifier,
     headerModifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
+    val archDropPx = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Dynamic Media Player sits directly above notifications (aligned with 16dp tile margins)
@@ -123,6 +127,15 @@ fun NotificationsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
+                    .graphicsLayer {
+                        val arch = archProgressProvider()
+                        val ms = microBounceScaleProvider()
+                        val my = microBounceYProvider()
+                        alpha = (arch * 1.75f).coerceIn(0f, 1f)
+                        translationY = (1f - arch) * (archDropPx * 0.55f) + my * 0.8f
+                        scaleX = ms
+                        scaleY = ms
+                    }
             ) {
                 SwipeableMediaPlayerCard(
                     media = mediaState,
@@ -156,6 +169,11 @@ fun NotificationsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = true)
+                .graphicsLayer {
+                    val arch = archProgressProvider()
+                    translationY = (1f - arch) * archDropPx
+                    alpha = (arch * 1.6f).coerceIn(0f, 1f)
+                }
                 .clip(sheetShape)
                 .background(sheetFill)
                 .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 0.dp)
@@ -163,7 +181,14 @@ fun NotificationsSection(
         ) {
             when {
                 !hasListenerAccess -> {
-                    Box(modifier = headerModifier) {
+                    Box(
+                        modifier = headerModifier.graphicsLayer {
+                            val ms = microBounceScaleProvider()
+                            scaleX = ms
+                            scaleY = ms
+                            translationY = microBounceYProvider()
+                        }
+                    ) {
                         SolidEmptyNotificationCard(
                             icon = Icons.Rounded.NotificationsOff,
                             title = stringResource(R.string.notif_access_off_title),
@@ -174,7 +199,14 @@ fun NotificationsSection(
                     }
                 }
                 notifications.isEmpty() && !mediaState.isActive -> {
-                    Box(modifier = headerModifier) {
+                    Box(
+                        modifier = headerModifier.graphicsLayer {
+                            val ms = microBounceScaleProvider()
+                            scaleX = ms
+                            scaleY = ms
+                            translationY = microBounceYProvider()
+                        }
+                    ) {
                         SolidEmptyNotificationCard(
                             icon = Icons.Rounded.Notifications,
                             title = stringResource(R.string.notif_empty_title),
@@ -196,13 +228,22 @@ fun NotificationsSection(
                             }
                     ) {
                         items(items = notifications, key = { it.key }) { item ->
-                            SwipeableNotificationCard(
-                                item = item,
-                                onClick = { onNotificationClick(item) },
-                                onAction = { action -> onNotificationAction(item, action) },
-                                onSendReply = { action, text -> onSendInlineReply(item, action, text) },
-                                onDismiss = { onDismiss(item.key) }
-                            )
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    val ms = microBounceScaleProvider()
+                                    scaleX = ms
+                                    scaleY = ms
+                                    translationY = microBounceYProvider()
+                                }
+                            ) {
+                                SwipeableNotificationCard(
+                                    item = item,
+                                    onClick = { onNotificationClick(item) },
+                                    onAction = { action -> onNotificationAction(item, action) },
+                                    onSendReply = { action, text -> onSendInlineReply(item, action, text) },
+                                    onDismiss = { onDismiss(item.key) }
+                                )
+                            }
                         }
 
                         // Compact QPR1 bottom footer: [History pill]  [ Clear all wide pill ]  [Settings pill]
@@ -210,6 +251,12 @@ fun NotificationsSection(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .graphicsLayer {
+                                        val ms = microBounceScaleProvider()
+                                        scaleX = ms
+                                        scaleY = ms
+                                        translationY = microBounceYProvider() * 0.7f
+                                    }
                                     .padding(top = 4.dp, bottom = 18.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
