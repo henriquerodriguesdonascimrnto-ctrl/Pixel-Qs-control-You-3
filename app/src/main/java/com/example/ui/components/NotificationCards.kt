@@ -242,7 +242,10 @@ fun NotificationsSection(
                                     }
                                 }
 
-                                if (notifications.size > 1) {
+                                val clearableCount = remember(notifications) {
+                                    notifications.count { it.isClearable }
+                                }
+                                if (clearableCount > 0) {
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
@@ -392,8 +395,10 @@ private fun SwipeableNotificationCard(
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.StartToEnd ||
-                value == SwipeToDismissBoxValue.EndToStart
+            if (item.isClearable && (
+                    value == SwipeToDismissBoxValue.StartToEnd ||
+                        value == SwipeToDismissBoxValue.EndToStart
+                    )
             ) {
                 onDismiss()
                 true

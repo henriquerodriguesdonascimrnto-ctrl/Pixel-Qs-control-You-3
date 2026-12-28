@@ -402,9 +402,17 @@ class PixelNotificationListener : NotificationListenerService() {
         ioScope.launch {
             val list = runCatching {
                 activeNotifications
-                    ?.filter { !it.isOngoing && it.packageName != packageName }
-                    ?.sortedByDescending { it.postTime }
-                    ?.take(25)
+                    ?.filter { it.packageName != packageName }
+                    ?.sortedWith(
+                        compareByDescending<StatusBarNotification> {
+                            val flags = it.notification?.flags ?: 0
+                            val persistent = it.isOngoing ||
+                                (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+                                (flags and Notification.FLAG_NO_CLEAR) != 0
+                            if (persistent) 0 else 1
+                        }.thenByDescending { it.postTime }
+                    )
+                    ?.take(30)
                     ?.mapNotNull { sbn -> toItem(sbn) }
                     ?: emptyList()
             }.getOrDefault(emptyList())
@@ -413,8 +421,9 @@ class PixelNotificationListener : NotificationListenerService() {
                 lastSignature = sig
                 _notifications.value = list
             }
-            if (list.isNotEmpty()) {
-                recordIntoHistory(list)
+            val clearableHistory = list.filter { it.isClearable }
+            if (clearableHistory.isNotEmpty()) {
+                recordIntoHistory(clearableHistory)
             }
         }
     }
@@ -439,7 +448,7 @@ class PixelNotificationListener : NotificationListenerService() {
 
     private fun buildSignature(items: List<NotificationItem>): String {
         if (items.isEmpty()) return ""
-        return buildString(items.size * 56) {
+        return buildString(items.size * 64) {
             for (item in items) {
                 append(item.key)
                 append('|')
@@ -449,6 +458,8 @@ class PixelNotificationListener : NotificationListenerService() {
                 append('|')
                 append(item.text)
                 append('|')
+                append(item.isClearable)
+                append('|')
                 append(item.actions.size)
                 append(';')
             }
@@ -456,6 +467,8 @@ class PixelNotificationListener : NotificationListenerService() {
     }
 
     fun dismissNotification(key: String) {
+        val target = _notifications.value.firstOrNull { it.key == key }
+        if (target != null && !target.isClearable) return
         val next = _notifications.value.filterNot { it.key == key }
         lastSignature = buildSignature(next)
         _notifications.value = next
@@ -465,11 +478,16 @@ class PixelNotificationListener : NotificationListenerService() {
     }
 
     fun clearAllNotifications() {
-        val next = _notifications.value.filterNot { it.isClearable }
-        lastSignature = buildSignature(next)
-        _notifications.value = next
+        val current = _notifications.value
+        val clearable = current.filter { it.isClearable }
+        if (clearable.isEmpty()) return
+        val remaining = current.filterNot { it.isClearable }
+        lastSignature = buildSignature(remaining)
+        _notifications.value = remaining
         ioScope.launch {
-            runCatching { cancelAllNotifications() }
+            for (item in clearable) {
+                runCatching { cancelNotification(item.key) }
+            }
         }
     }
 
@@ -499,6 +517,10 @@ class PixelNotificationListener : NotificationListenerService() {
         }.getOrNull()
 
         val isAutoCancel = (notif.flags and Notification.FLAG_AUTO_CANCEL) != 0
+        val isPersistent = sbn.isOngoing ||
+            (notif.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+            (notif.flags and Notification.FLAG_NO_CLEAR) != 0
+        val reallyClearable = sbn.isClearable && !isPersistent
 
         val parsedActions = notif.actions?.mapIndexedNotNull { idx, action ->
             val actionTitle = action.title?.toString()?.trim().orEmpty()
@@ -522,7 +544,7 @@ class PixelNotificationListener : NotificationListenerService() {
             text = text,
             postTime = sbn.postTime,
             icon = iconBitmap,
-            isClearable = sbn.isClearable,
+            isClearable = reallyClearable,
             contentIntent = notif.contentIntent,
             isAutoCancel = isAutoCancel,
             actions = parsedActions

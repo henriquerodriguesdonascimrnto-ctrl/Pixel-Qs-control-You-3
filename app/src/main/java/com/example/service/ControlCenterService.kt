@@ -27,7 +27,8 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
+import java.util.function.Consumer
+import kotlin.math.abs
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -103,6 +104,10 @@ class ControlCenterService : Service() {
 
     private val dragDeltaPx = MutableStateFlow(0f)
     private val _isPanelVisible = MutableStateFlow(false)
+    private val _openedFromDrag = MutableStateFlow(false)
+    private val _liveBlurActive = MutableStateFlow(false)
+    private var lastAppliedBlurRadius: Int = -1
+    private var crossWindowBlurListener: Consumer<Boolean>? = null
     private var guideHideRunnable: Runnable? = null
 
     override fun onCreate() {
@@ -112,6 +117,7 @@ class ControlCenterService : Service() {
         prefs = AppPreferences.getInstance(this)
         systemController = SystemController.getInstance(this)
 
+        registerCrossWindowBlurListener()
         createNotificationChannel()
         startForegroundSafe()
         registerDynamicReceivers()
@@ -148,12 +154,45 @@ class ControlCenterService : Service() {
         isPanelOpen = false
         isClosing = false
         _isPanelVisible.value = false
+        _openedFromDrag.value = false
+        unregisterCrossWindowBlurListener()
         removePanelView()
         removeHandleView()
         unregisterDynamicReceivers()
         serviceScope.cancel()
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    private fun registerCrossWindowBlurListener() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                _liveBlurActive.value = appWindowManager.isCrossWindowBlurEnabled
+                val listener = Consumer<Boolean> { enabled ->
+                    _liveBlurActive.value = enabled
+                    if (!enabled) {
+                        lastAppliedBlurRadius = -1
+                    }
+                }
+                crossWindowBlurListener = listener
+                appWindowManager.addCrossWindowBlurEnabledListener(mainExecutor, listener)
+            }.onFailure {
+                _liveBlurActive.value = false
+            }
+        } else {
+            _liveBlurActive.value = false
+        }
+    }
+
+    private fun unregisterCrossWindowBlurListener() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            crossWindowBlurListener?.let { listener ->
+                runCatching {
+                    appWindowManager.removeCrossWindowBlurEnabledListener(listener)
+                }
+            }
+        }
+        crossWindowBlurListener = null
     }
 
     private fun createNotificationChannel() {
@@ -322,13 +361,19 @@ class ControlCenterService : Service() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dy = event.rawY - startY
-                    if (dy > 8f) {
+                    if (dy > 6f) {
                         markTriggerActivated()
                         if (!opened) {
                             opened = true
-                            openStageOne(dismissNative = prefs.state.value.blockSystemShade)
+                            _openedFromDrag.value = true
+                            dragDeltaPx.value = dy.coerceAtLeast(1f)
+                            openStageOne(
+                                dismissNative = prefs.state.value.blockSystemShade,
+                                fromDrag = true
+                            )
+                        } else {
+                            dragDeltaPx.value = dy.coerceAtLeast(1f)
                         }
-                        dragDeltaPx.value = dy.coerceAtLeast(0f)
                     }
                     true
                 }
@@ -480,12 +525,13 @@ class ControlCenterService : Service() {
         handleUsesA11yOverlay = false
     }
 
-    fun openStageOne(dismissNative: Boolean = true) {
+    fun openStageOne(dismissNative: Boolean = true, fromDrag: Boolean = false) {
         mainHandler.post {
             if (isPanelOpen || isClosing || isInCloseCooldown() || isScreenOff(this)) {
                 return@post
             }
             markTriggerActivated()
+            _openedFromDrag.value = fromDrag
             val isLocked = isKeyguardLocked(this)
             if (dismissNative && !isLocked && prefs.state.value.blockSystemShade) {
                 systemController.dismissNativeShade()
@@ -527,9 +573,12 @@ class ControlCenterService : Service() {
         }
     }
 
+    private fun maxBlurRadiusPx(): Int = dpToPx(MAX_LIVE_BLUR_DP).coerceIn(1, 140)
+
     private fun buildPanelLayoutParams(
         useA11yOverlay: Boolean,
-        interactive: Boolean
+        interactive: Boolean,
+        blurRadiusPx: Int = 0
     ): WindowManager.LayoutParams {
         val windowType = when {
             useA11yOverlay -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
@@ -538,8 +587,13 @@ class ControlCenterService : Service() {
             else -> @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val applyLiveBlur = interactive &&
+            blurRadiusPx > 0 &&
+            _liveBlurActive.value &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
         @Suppress("DEPRECATION")
-        val flags = if (interactive) {
+        var flags = if (interactive) {
             WindowManager.LayoutParams.FLAG_FULLSCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -553,6 +607,10 @@ class ControlCenterService : Service() {
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
         }
 
+        if (applyLiveBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        }
+
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -563,6 +621,9 @@ class ControlCenterService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = 0
             y = 0
+            if (applyLiveBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                blurBehindRadius = blurRadiusPx.coerceIn(0, maxBlurRadiusPx())
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -570,6 +631,25 @@ class ControlCenterService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
             }
+        }
+    }
+
+    private fun updateLiveBlurRadius(openFrac: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !_liveBlurActive.value) return
+        if (!isPanelOpen || isClosing) return
+        val view = panelView ?: return
+        val wm = panelWindowManager ?: return
+        val maxR = maxBlurRadiusPx()
+        val targetRadius = (openFrac.coerceIn(0f, 1f) * maxR).toInt()
+        val atBoundary = targetRadius == 0 || targetRadius == maxR
+        if (targetRadius == lastAppliedBlurRadius) return
+        if (!atBoundary && abs(targetRadius - lastAppliedBlurRadius) < 4) return
+        lastAppliedBlurRadius = targetRadius
+        runCatching {
+            wm.updateViewLayout(
+                view,
+                buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true, blurRadiusPx = targetRadius)
+            )
         }
     }
 
@@ -607,6 +687,8 @@ class ControlCenterService : Service() {
                     ThemeMode.DARK -> true
                 }
                 val dragOffset by dragDeltaPx.collectAsState()
+                val liveBlurActive by _liveBlurActive.collectAsState()
+                val openedFromDrag by _openedFromDrag.collectAsState()
                 val localizedCtx = remember(snap.appLanguage) {
                     LocaleHelper.wrapContext(this@ControlCenterService, snap.appLanguage)
                 }
@@ -625,6 +707,11 @@ class ControlCenterService : Service() {
                             controller = systemController,
                             externalDragPx = dragOffset,
                             isPanelVisible = visible,
+                            openedFromDrag = openedFromDrag,
+                            useLiveWindowBlur = liveBlurActive,
+                            onPullProgressChanged = { frac ->
+                                updateLiveBlurRadius(frac)
+                            },
                             tileHeightDp = snap.tileHeightDp,
                             brightnessHeightDp = snap.brightnessHeightDp,
                             panelOpacity = snap.panelOpacity,
@@ -714,46 +801,38 @@ class ControlCenterService : Service() {
             WallpaperBlurHelper.refreshFromSystemWallpaper(this@ControlCenterService, force = false)
         }
 
+        lastAppliedBlurRadius = 0
         runCatching {
-            wm.updateViewLayout(view, buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true))
-        }
-        val openDurationMs = when (prefs.state.value.animationSpeed) {
-            AnimationSpeed.STANDARD -> OPEN_ANIM_MS
-            AnimationSpeed.FAST -> OPEN_ANIM_FAST_MS
-            AnimationSpeed.DISABLED -> 0L
+            wm.updateViewLayout(
+                view,
+                buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true, blurRadiusPx = 0)
+            )
         }
 
+        // Let Compose's unified panelProgress Animatable + live blur drive the entire pull/open smoothly
         view.animate().cancel()
+        view.alpha = 1f
+        view.translationY = 0f
         view.visibility = View.VISIBLE
         applyFullscreenImmersive(view)
-        if (openDurationMs == 0L) {
-            view.alpha = 1f
-            view.translationY = 0f
-        } else {
-            view.alpha = 0f
-            view.translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.08f
-            view.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(openDurationMs)
-                .setInterpolator(DecelerateInterpolator(1.6f))
-                .withLayer()
-                .start()
-        }
     }
 
     private fun hidePanel(immediate: Boolean = false) {
         if (!isPanelOpen && !isClosing && panelView?.visibility != View.VISIBLE) {
             dragDeltaPx.value = 0f
             _isPanelVisible.value = false
+            _openedFromDrag.value = false
+            lastAppliedBlurRadius = -1
             return
         }
         val view = panelView
         val wm = panelWindowManager ?: appWindowManager
         isPanelOpen = false
         lastCloseMillis = System.currentTimeMillis()
+        lastAppliedBlurRadius = -1
         dragDeltaPx.value = 0f
         _isPanelVisible.value = false
+        _openedFromDrag.value = false
 
         if (view == null) {
             isClosing = false
@@ -770,11 +849,14 @@ class ControlCenterService : Service() {
         if (immediate || closeDurationMs == 0L) {
             isClosing = false
             view.alpha = 0f
-            view.translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.12f
+            view.translationY = 0f
             view.visibility = View.GONE
             restoreStatusBar(view)
             runCatching {
-                wm.updateViewLayout(view, buildPanelLayoutParams(panelUsesA11yOverlay, interactive = false))
+                wm.updateViewLayout(
+                    view,
+                    buildPanelLayoutParams(panelUsesA11yOverlay, interactive = false, blurRadiusPx = 0)
+                )
             }
             return
         }
@@ -851,6 +933,7 @@ class ControlCenterService : Service() {
         private const val CLOSE_ANIM_MS = 140L
         private const val OPEN_ANIM_FAST_MS = 90L
         private const val CLOSE_ANIM_FAST_MS = 80L
+        private const val MAX_LIVE_BLUR_DP = 36
         private const val GUIDE_FLASH_DURATION_MS = 3000L
         const val MIN_TRIGGER_HEIGHT_DP = 24
         const val MAX_TRIGGER_HEIGHT_DP = 64

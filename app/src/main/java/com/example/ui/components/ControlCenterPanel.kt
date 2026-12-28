@@ -87,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,6 +106,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -134,7 +136,9 @@ import com.example.system.SystemController
 import com.example.system.ThirdPartyQsTile
 import com.example.system.ThirdPartyTileDiscovery
 import com.example.ui.theme.PixelQsThemeTokens
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,12 +181,14 @@ private fun Modifier.panelVerticalDragInterceptor(
     keys: Any?,
     onDragStart: () -> Unit = {},
     onDragDelta: (Float) -> Unit,
-    onDragEnd: () -> Unit
+    onDragEnd: (Float) -> Unit
 ): Modifier = this.pointerInput(enabled, keys) {
     if (!enabled) return@pointerInput
     val touchSlop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val velocityTracker = VelocityTracker()
+        velocityTracker.addPosition(down.uptimeMillis, down.position)
         var totalDx = 0f
         var totalDy = 0f
         var axis = DragAxis.UNDECIDED
@@ -193,11 +199,13 @@ private fun Modifier.panelVerticalDragInterceptor(
             while (true) {
                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                velocityTracker.addPosition(change.uptimeMillis, change.position)
                 if (!change.pressed) {
                     if (captured) {
                         ended = true
                         change.consume()
-                        onDragEnd()
+                        val vy = velocityTracker.calculateVelocity().y
+                        onDragEnd(vy)
                     }
                     break
                 }
@@ -225,7 +233,8 @@ private fun Modifier.panelVerticalDragInterceptor(
             }
         } finally {
             if (captured && !ended) {
-                onDragEnd()
+                val vy = runCatching { velocityTracker.calculateVelocity().y }.getOrDefault(0f)
+                onDragEnd(vy)
             }
         }
     }
@@ -263,6 +272,9 @@ fun ControlCenterOverlayHost(
     initialStage: Int = 1,
     externalDragPx: Float = 0f,
     isPanelVisible: Boolean = true,
+    openedFromDrag: Boolean = false,
+    useLiveWindowBlur: Boolean = false,
+    onPullProgressChanged: (Float) -> Unit = {},
     tileHeightDp: Int = AppPreferences.DEFAULT_TILE_HEIGHT_DP,
     brightnessHeightDp: Int = AppPreferences.DEFAULT_BRIGHTNESS_HEIGHT_DP,
     panelOpacity: Float = AppPreferences.DEFAULT_PANEL_OPACITY,
@@ -286,12 +298,13 @@ fun ControlCenterOverlayHost(
     val blurredBackdrop by WallpaperBlurHelper.blurredBackdrop.collectAsState()
 
     // Single unified progress Animatable: 0f = closed, 1f = Stage 1, 2f = Stage 2
-    val initialProgress = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
+    val initialProgress = if (openedFromDrag) STAGE_CLOSED else if (initialStage >= 2) STAGE_TWO else STAGE_ONE
     val panelProgress = remember { Animatable(initialProgress) }
 
     var dragStartStage by remember { mutableIntStateOf(if (initialStage >= 2) 2 else 1) }
     var dragTotalY by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
 
     var containerHeightPx by remember { mutableFloatStateOf(1600f) }
     var brightnessSlotHeightPx by remember {
@@ -320,15 +333,44 @@ fun ControlCenterOverlayHost(
     var hasListenerAccess by remember { mutableStateOf(false) }
     var canWriteSettings by remember { mutableStateOf(false) }
 
+    val pullOpenDistancePx = remember(containerHeightPx) {
+        (containerHeightPx * 0.34f).coerceIn(240f, 440f)
+    }
     val expandDistancePx = remember(containerHeightPx) {
         (containerHeightPx * 0.32f).coerceIn(220f, 420f)
     }
     val closeDistancePx = remember(containerHeightPx) {
-        (containerHeightPx * 0.38f).coerceIn(240f, 520f)
+        (containerHeightPx * 0.36f).coerceIn(240f, 500f)
+    }
+
+    // Light organic spring for open, Stage 1 <-> Stage 2 transitions, and release snap
+    val settleSpec: AnimationSpec<Float> = remember(animationSpeed) {
+        when (animationSpeed) {
+            AnimationSpeed.STANDARD -> spring(dampingRatio = 0.84f, stiffness = 360f)
+            AnimationSpeed.FAST -> spring(dampingRatio = 0.88f, stiffness = 560f)
+            AnimationSpeed.DISABLED -> snap()
+        }
+    }
+    val fadeDurationMs = remember(animationSpeed) {
+        when (animationSpeed) {
+            AnimationSpeed.STANDARD -> 140
+            AnimationSpeed.FAST -> 80
+            AnimationSpeed.DISABLED -> 0
+        }
+    }
+
+    // Emit normalized pull progress (0f..1f) so Android 12+ live window blur tracks gestures in real time
+    LaunchedEffect(isPanelVisible) {
+        if (isPanelVisible) {
+            snapshotFlow { panelProgress.value.coerceIn(STAGE_CLOSED, STAGE_ONE) }
+                .collect { frac -> onPullProgressChanged(frac) }
+        }
     }
 
     LaunchedEffect(isPanelVisible) {
         if (isPanelVisible) {
+            settleJob?.cancel()
+            settleJob = null
             isClosing = false
             isDragging = false
             dragTotalY = 0f
@@ -340,8 +382,24 @@ fun ControlCenterOverlayHost(
             tilePulseJob = null
             pressedTileSlot = null
             val targetStage = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
-            dragStartStage = if (initialStage >= 2) 2 else 1
-            panelProgress.snapTo(targetStage)
+            dragStartStage = if (openedFromDrag) 1 else if (initialStage >= 2) 2 else 1
+            if (openedFromDrag) {
+                val startProgress = if (externalDragPx > 0f) {
+                    (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
+                } else {
+                    STAGE_CLOSED
+                }
+                panelProgress.snapTo(startProgress)
+            } else {
+                panelProgress.snapTo(STAGE_CLOSED)
+                settleJob = scope.launch {
+                    if (animationSpeed == AnimationSpeed.DISABLED) {
+                        panelProgress.snapTo(targetStage)
+                    } else {
+                        panelProgress.animateTo(targetStage, settleSpec)
+                    }
+                }
+            }
             nowMillis = System.currentTimeMillis()
             hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
             canWriteSettings = Settings.System.canWrite(context)
@@ -382,36 +440,24 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    // Crisp GPU-friendly animation specs on release (tween 150ms default)
-    val settleSpec: AnimationSpec<Float> = remember(animationSpeed) {
-        when (animationSpeed) {
-            AnimationSpeed.STANDARD -> tween(durationMillis = 150, easing = FastOutSlowInEasing)
-            AnimationSpeed.FAST -> tween(durationMillis = 90, easing = FastOutSlowInEasing)
-            AnimationSpeed.DISABLED -> snap()
-        }
-    }
-    val fadeDurationMs = remember(animationSpeed) {
-        when (animationSpeed) {
-            AnimationSpeed.STANDARD -> 140
-            AnimationSpeed.FAST -> 80
-            AnimationSpeed.DISABLED -> 0
-        }
-    }
-
-    fun closeDirectly() {
+    fun closeDirectly(initialVelocityY: Float = 0f) {
         if (isClosing) return
+        settleJob?.cancel()
+        settleJob = null
         isClosing = true
         isDragging = false
         dragTotalY = 0f
         editMode = false
         editingTile = null
-        scope.launch {
+        val normVel = (initialVelocityY / closeDistancePx).coerceIn(-6f, 0f)
+        settleJob = scope.launch {
             try {
                 if (animationSpeed == AnimationSpeed.DISABLED) {
                     panelProgress.snapTo(STAGE_CLOSED)
                 } else {
                     panelProgress.animateTo(
                         targetValue = STAGE_CLOSED,
+                        initialVelocity = normVel,
                         animationSpec = settleSpec
                     )
                 }
@@ -421,8 +467,30 @@ fun ControlCenterOverlayHost(
         }
     }
 
+    fun settleTo(target: Float, velocityYPx: Float = 0f) {
+        settleJob?.cancel()
+        val divisor = if (target >= STAGE_ONE) expandDistancePx else closeDistancePx
+        val normVel = (velocityYPx / divisor).coerceIn(-8f, 8f)
+        settleJob = scope.launch {
+            if (animationSpeed == AnimationSpeed.DISABLED) {
+                panelProgress.snapTo(target)
+            } else {
+                panelProgress.animateTo(
+                    targetValue = target,
+                    initialVelocity = normVel,
+                    animationSpec = settleSpec
+                )
+            }
+        }
+    }
+
     fun beginPanelDrag() {
-        if (isClosing || isDragging) return
+        if (isClosing) return
+        settleJob?.cancel()
+        settleJob = null
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            panelProgress.stop()
+        }
         isDragging = true
         dragTotalY = 0f
         dragStartStage = if (panelProgress.value >= 1.45f) 2 else 1
@@ -450,14 +518,14 @@ fun ControlCenterOverlayHost(
                 (cur + deltaY / expandDistancePx).coerceIn(STAGE_ONE, STAGE_TWO)
             }
         }
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (!isClosing) {
                 panelProgress.snapTo(next)
             }
         }
     }
 
-    fun settleDrag() {
+    fun settleDrag(velocityYPx: Float = 0f) {
         if (isClosing) return
         val cur = panelProgress.value
         val totalDy = dragTotalY
@@ -466,37 +534,57 @@ fun ControlCenterOverlayHost(
         dragTotalY = 0f
 
         if (startedExpanded) {
-            // Stage 2: any swipe up collapses directly to Stage 1; otherwise stays at Stage 2
-            if (totalDy < -12f || cur < 1.90f) {
+            // Stage 2: swipe up or released below threshold collapses cleanly to Stage 1
+            if (velocityYPx < -550f || cur < 1.82f || (velocityYPx <= 150f && totalDy < -24f)) {
                 editMode = false
                 editingTile = null
-                scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
+                settleTo(STAGE_ONE, velocityYPx)
             } else {
-                scope.launch { panelProgress.animateTo(STAGE_TWO, settleSpec) }
+                settleTo(STAGE_TWO, velocityYPx)
+            }
+        } else if (cur < STAGE_ONE) {
+            // Pulling between closed (0f) and Stage 1 (1f)
+            when {
+                velocityYPx < -500f || (cur < 0.62f && velocityYPx < 450f) -> {
+                    closeDirectly(velocityYPx)
+                }
+                velocityYPx > 950f -> settleTo(STAGE_TWO, velocityYPx)
+                else -> settleTo(STAGE_ONE, velocityYPx)
             }
         } else {
-            // Stage 1: any swipe up closes completely; swipe down expands to Stage 2
+            // Stage 1 <-> Stage 2
             when {
-                totalDy < -12f || cur < 0.94f -> closeDirectly()
-                totalDy > 12f || cur > 1.08f -> {
-                    scope.launch { panelProgress.animateTo(STAGE_TWO, settleSpec) }
+                velocityYPx < -550f -> closeDirectly(velocityYPx)
+                velocityYPx > 500f || cur > 1.24f || (velocityYPx >= -150f && totalDy > 24f) -> {
+                    settleTo(STAGE_TWO, velocityYPx)
                 }
-                else -> {
-                    scope.launch { panelProgress.animateTo(STAGE_ONE, settleSpec) }
-                }
+                else -> settleTo(STAGE_ONE, velocityYPx)
             }
         }
     }
 
-    // Handle continuous initial pull from the top status-bar trigger strip
+    // Handle continuous initial pull from the top status-bar trigger strip (0f -> 1f -> 2f)
     LaunchedEffect(externalDragPx) {
+        if (!isPanelVisible || isClosing) return@LaunchedEffect
         if (externalDragPx < 0f) {
-            settleDrag()
-        } else if (externalDragPx > 140f) {
-            val mapped = STAGE_ONE + ((externalDragPx - 140f) / 360f).coerceIn(0f, 1f)
-            if (mapped > panelProgress.value) {
-                panelProgress.snapTo(mapped)
+            val cur = panelProgress.value
+            if (cur < STAGE_ONE) {
+                if (cur >= 0.30f) settleTo(STAGE_ONE, 0f) else closeDirectly(0f)
+            } else if (cur > 1.24f) {
+                settleTo(STAGE_TWO, 0f)
+            } else {
+                settleTo(STAGE_ONE, 0f)
             }
+        } else if (externalDragPx > 0f) {
+            settleJob?.cancel()
+            settleJob = null
+            val mapped = if (externalDragPx <= pullOpenDistancePx) {
+                (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
+            } else {
+                (STAGE_ONE + (externalDragPx - pullOpenDistancePx) / expandDistancePx)
+                    .coerceIn(STAGE_ONE, STAGE_TWO)
+            }
+            panelProgress.snapTo(mapped)
         }
     }
 
@@ -545,16 +633,20 @@ fun ControlCenterOverlayHost(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (isDragging || panelProgress.value < STAGE_ONE || panelProgress.value in 1.01f..1.99f) {
-                    settleDrag()
+                val p = panelProgress.value
+                val midState = p > STAGE_CLOSED && p < STAGE_TWO && p != STAGE_ONE
+                if (isDragging || midState) {
+                    settleDrag(available.y)
                     return available
                 }
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (isDragging || panelProgress.value < STAGE_ONE || panelProgress.value in 1.01f..1.99f) {
-                    settleDrag()
+                val p = panelProgress.value
+                val midState = p > STAGE_CLOSED && p < STAGE_TWO && p != STAGE_ONE
+                if (isDragging || midState) {
+                    settleDrag(available.y)
                 }
                 return Velocity.Zero
             }
@@ -651,45 +743,62 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    // Root container — static low-res blurred wallpaper backdrop + translucent tint + GPU motion
+    // Root container — real-time blur (Android 12+) or low-res StackBlur fallback (Android 10/11)
+    val hasBlurBackdrop = !useLiveWindowBlur && blurredBackdrop != null
+    val glassTintAlpha = when {
+        safeOpacity >= 0.99f -> 1f
+        useLiveWindowBlur -> (safeOpacity * 0.48f).coerceIn(0.24f, 0.72f)
+        hasBlurBackdrop -> (safeOpacity * 0.64f).coerceIn(0.28f, 0.88f)
+        else -> safeOpacity
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { size ->
                 if (size.height > 0) containerHeightPx = size.height.toFloat()
             }
-            .graphicsLayer {
-                val openFrac = panelProgress.value.coerceIn(0f, 1f)
-                translationY = -(1f - openFrac) * containerHeightPx * 0.72f
-                alpha = (0.30f + 0.70f * openFrac).coerceIn(0f, 1f)
-            }
     ) {
-        // 1. Pre-blurred low-res wallpaper bitmap (0% GPU shader cost during 60 FPS gestures!)
-        val hasBlurBackdrop = blurredBackdrop != null
-        blurredBackdrop?.let { bmp ->
-            Image(
-                bitmap = bmp,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+        // 1. Android 10/11 fallback: low-res pre-blurred wallpaper bitmap scaled/faded smoothly with pull
+        if (!useLiveWindowBlur) {
+            blurredBackdrop?.let { bmp ->
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val openFrac = panelProgress.value.coerceIn(0f, 1f)
+                            alpha = openFrac
+                            val s = 1.04f - 0.04f * openFrac
+                            scaleX = s
+                            scaleY = s
+                        }
+                )
+            }
         }
-        // 2. Dynamic Material You frosted glass tint synced to Opacity slider (default 88%)
-        // When the real blurred wallpaper is ready, keep tint translucent enough so the frosted
-        // blur reads clearly at 88% while 100% still becomes completely solid.
-        val glassTintAlpha = when {
-            safeOpacity >= 0.99f -> 1f
-            hasBlurBackdrop -> (safeOpacity * 0.64f).coerceIn(0.28f, 0.88f)
-            else -> safeOpacity
-        }
+        // 2. Dynamic Material You translucent scrim whose opacity tracks pull progress (0f..1f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    val openFrac = panelProgress.value.coerceIn(0f, 1f)
+                    alpha = openFrac
+                }
                 .background(tokens.panelBackground.copy(alpha = glassTintAlpha))
         )
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // Smooth GPU pull-down follow + subtle reveal scale on panel content
+                .graphicsLayer {
+                    val openFrac = panelProgress.value.coerceIn(0f, 1f)
+                    translationY = -(1f - openFrac) * containerHeightPx * 0.36f
+                    val s = 0.965f + 0.035f * openFrac
+                    scaleX = s
+                    scaleY = s
+                    alpha = (0.15f + 0.85f * openFrac).coerceIn(0f, 1f)
+                }
                 // Navigation bar is hidden when panel is open — keep only displayCutout inset
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(top = 12.dp)
@@ -761,12 +870,13 @@ fun ControlCenterOverlayHost(
                     .fillMaxWidth()
             ) {
                 // Full-area vertical drag handler for Stage 2 open breathing space
+                // Keep enabled independent of panelProgress so pointerInput never restarts mid-drag!
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(0f)
                         .panelVerticalDragInterceptor(
-                            enabled = gesturesEnabled && !showNotificationsInteractive,
+                            enabled = gesturesEnabled,
                             keys = "stage2_open_space",
                             onDragStart = ::beginPanelDrag,
                             onDragDelta = ::applyPanelDrag,
@@ -1209,7 +1319,7 @@ fun ControlCenterOverlayHost(
                     hasListenerAccess = hasListenerAccess,
                     isPanelVisible = isPanelVisible,
                     listState = notificationsListState,
-                    nestedScrollConnection = if (showNotificationsInteractive) notificationsNestedScroll else null,
+                    nestedScrollConnection = notificationsNestedScroll,
                     onNotificationClick = { item ->
                         if (showNotificationsInteractive) onNotificationClick(item)
                     },
@@ -1265,7 +1375,7 @@ fun ControlCenterOverlayHost(
                         PixelNotificationListener.dismissCurrentMedia()
                     },
                     headerModifier = Modifier.panelVerticalDragInterceptor(
-                        enabled = gesturesEnabled && showNotificationsInteractive,
+                        enabled = gesturesEnabled,
                         keys = "unified_notif_header",
                         onDragStart = ::beginPanelDrag,
                         onDragDelta = ::applyPanelDrag,
@@ -1284,18 +1394,12 @@ fun ControlCenterOverlayHost(
                             // Park completely offscreen once invisible so it never steals touches in Stage 2
                             translationY = if (computedAlpha <= 0.01f) containerHeightPx else e * travel * 0.45f
                         }
-                        .then(
-                            if (showEmptyCard && showNotificationsInteractive) {
-                                Modifier.panelVerticalDragInterceptor(
-                                    enabled = gesturesEnabled,
-                                    keys = "unified_empty_notifs",
-                                    onDragStart = ::beginPanelDrag,
-                                    onDragDelta = ::applyPanelDrag,
-                                    onDragEnd = ::settleDrag
-                                )
-                            } else {
-                                Modifier
-                            }
+                        .panelVerticalDragInterceptor(
+                            enabled = gesturesEnabled && showEmptyCard,
+                            keys = "unified_empty_notifs",
+                            onDragStart = ::beginPanelDrag,
+                            onDragDelta = ::applyPanelDrag,
+                            onDragEnd = ::settleDrag
                         )
                 )
             }

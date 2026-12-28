@@ -449,26 +449,34 @@ object ExpressiveColorDatabase {
         palettes.firstOrNull { it.id == id } ?: defaultPalette
 
     /**
-     * Weighted RGB perceptual distance matching against the 24 pastel palettes.
+     * HSV circular hue-first perceptual matching against the 24 pastel palettes.
+     * Prevents dark/navy blue colors from drifting into green/mint palettes due to RGB green-weighting.
      */
     fun findClosestPalette(colorInt: Int): ExpressivePalette {
-        val r1 = (colorInt shr 16) and 0xFF
-        val g1 = (colorInt shr 8) and 0xFF
-        val b1 = colorInt and 0xFF
+        val inHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(colorInt or 0xFF000000.toInt(), inHsv)
+        val inH = inHsv[0]
+        val inS = inHsv[1]
 
+        // Nearly achromatic wallpapers -> pick Grafite Minimal directly
+        if (inS < 0.11f) {
+            return getById("grafite_minimal")
+        }
+
+        val palHsv = FloatArray(3)
         return palettes.minByOrNull { palette ->
-            val r2 = (palette.seedHex shr 16) and 0xFF
-            val g2 = (palette.seedHex shr 8) and 0xFF
-            val b2 = palette.seedHex and 0xFF
-            val rMean = (r1 + r2) / 2.0
-            val dr = (r1 - r2).toDouble()
-            val dg = (g1 - g2).toDouble()
-            val db = (b1 - b2).toDouble()
-            sqrt(
-                (2.0 + rMean / 256.0) * dr * dr +
-                    4.0 * dg * dg +
-                    (2.0 + (255.0 - rMean) / 256.0) * db * db
-            )
+            android.graphics.Color.colorToHSV(palette.seedHex or 0xFF000000.toInt(), palHsv)
+            val pH = palHsv[0]
+            val pS = palHsv[1]
+
+            // Penalize matching a saturated color against Grafite Minimal
+            if (pS < 0.10f) return@minByOrNull 999f
+
+            val rawDiff = kotlin.math.abs(inH - pH)
+            val hueDiff = kotlin.math.min(rawDiff, 360f - rawDiff) // 0..180
+            val satDiff = kotlin.math.abs(inS - pS) * 40f // moderate tie-breaker (0..40)
+
+            hueDiff * 2.2f + satDiff
         } ?: defaultPalette
     }
 }
