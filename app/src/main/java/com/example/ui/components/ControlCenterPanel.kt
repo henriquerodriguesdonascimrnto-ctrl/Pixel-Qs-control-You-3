@@ -369,14 +369,7 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    // Emit normalized pull progress (0f..1f) so Android 12+ live window blur tracks gestures in real time
-    LaunchedEffect(isPanelVisible) {
-        if (isPanelVisible) {
-            snapshotFlow { panelProgress.value.coerceIn(STAGE_CLOSED, STAGE_ONE) }
-                .collect { frac -> onPullProgressChanged(frac) }
-        }
-    }
-
+    // Emit only discrete reset on hide/settle; never spam WindowManager every drag frame
     LaunchedEffect(isPanelVisible) {
         if (isPanelVisible) {
             settleJob?.cancel()
@@ -392,13 +385,12 @@ fun ControlCenterOverlayHost(
             tilePulseJob = null
             pressedTileSlot = null
             val targetStage = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
-            dragStartStage = if (openedFromDrag) 1 else if (initialStage >= 2) 2 else 1
+            // First pull ALWAYS targets Stage 1 (compact panel with quick tiles + notifications)
+            dragStartStage = if (openedFromDrag) 0 else if (initialStage >= 2) 2 else 1
             if (openedFromDrag && externalDragPx > 0f) {
                 val startProgress = (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
                 panelProgress.snapTo(startProgress)
             } else {
-                // If opened programmatically OR the quick pull already finished before first frame,
-                // animate reliably all the way to targetStage (1f / 2f) so the panel never ghosts!
                 panelProgress.snapTo(if (openedFromDrag) 0.12f else STAGE_CLOSED)
                 settleJob = scope.launch {
                     try {
@@ -408,11 +400,9 @@ fun ControlCenterOverlayHost(
                             panelProgress.animateTo(targetStage, settleSpec)
                             panelProgress.snapTo(targetStage)
                         }
-                        onPullProgressChanged(targetStage.coerceIn(STAGE_CLOSED, STAGE_ONE))
                     } finally {
                         if (!isClosing && !isDragging && panelProgress.value in 0.01f..0.999f) {
                             panelProgress.snapTo(targetStage)
-                            onPullProgressChanged(targetStage.coerceIn(STAGE_CLOSED, STAGE_ONE))
                         }
                     }
                 }
@@ -420,7 +410,6 @@ fun ControlCenterOverlayHost(
             nowMillis = System.currentTimeMillis()
             hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
             canWriteSettings = Settings.System.canWrite(context)
-            // Refresh static low-res blurred wallpaper backdrop safely on IO if needed
             scope.launch { WallpaperBlurHelper.refreshFromSystemWallpaper(context, force = false) }
             if (pinnedThirdPartyTiles.isNotEmpty() && discoveredThirdPartyTiles.isEmpty()) {
                 scope.launch {
@@ -445,7 +434,6 @@ fun ControlCenterOverlayHost(
             isClosing = false
             dragTotalY = 0f
             panelProgress.snapTo(STAGE_CLOSED)
-            onPullProgressChanged(STAGE_CLOSED)
         }
     }
 
@@ -495,7 +483,7 @@ fun ControlCenterOverlayHost(
     fun settleTo(target: Float, velocityYPx: Float = 0f) {
         settleJob?.cancel()
         val divisor = if (target >= STAGE_ONE) expandDistancePx else closeDistancePx
-        val normVel = (velocityYPx / divisor).coerceIn(-8f, 8f)
+        val normVel = (velocityYPx / divisor).coerceIn(-6f, 6f)
         settleJob = scope.launch {
             if (animationSpeed == AnimationSpeed.DISABLED) {
                 panelProgress.snapTo(target)
@@ -507,7 +495,6 @@ fun ControlCenterOverlayHost(
                 )
                 panelProgress.snapTo(target)
             }
-            onPullProgressChanged(target.coerceIn(STAGE_CLOSED, STAGE_ONE))
         }
     }
 
@@ -520,7 +507,12 @@ fun ControlCenterOverlayHost(
         }
         isDragging = true
         dragTotalY = 0f
-        dragStartStage = if (panelProgress.value >= 1.45f) 2 else 1
+        val p = panelProgress.value
+        dragStartStage = when {
+            p >= 1.45f -> 2
+            p >= 0.96f -> 1
+            else -> 0
+        }
     }
 
     fun applyPanelDrag(deltaY: Float) {
@@ -532,17 +524,16 @@ fun ControlCenterOverlayHost(
             dragStartStage >= 2 -> {
                 (cur + deltaY / expandDistancePx).coerceIn(STAGE_ONE, STAGE_TWO)
             }
+            dragStartStage == 0 -> {
+                // Initial pull strictly stops at Stage 1 — never skips into Stage 2!
+                (cur + deltaY / closeDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
+            }
             deltaY < 0f && cur <= STAGE_ONE -> {
                 (cur + deltaY / closeDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
             }
-            deltaY > 0f && cur < STAGE_ONE -> {
-                val moved = cur + deltaY / closeDistancePx
-                if (moved <= STAGE_ONE) moved
-                else (STAGE_ONE + ((moved - STAGE_ONE) * closeDistancePx) / expandDistancePx)
-                    .coerceIn(STAGE_ONE, STAGE_TWO)
-            }
             else -> {
-                (cur + deltaY / expandDistancePx).coerceIn(STAGE_ONE, STAGE_TWO)
+                // Deliberate second pull down starting from Stage 1 expands to Stage 2
+                (cur + deltaY / expandDistancePx).coerceIn(STAGE_CLOSED, STAGE_TWO)
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -556,61 +547,56 @@ fun ControlCenterOverlayHost(
         if (isClosing) return
         val cur = panelProgress.value
         val totalDy = dragTotalY
-        val startedExpanded = dragStartStage >= 2
+        val startedStage = dragStartStage
         isDragging = false
         dragTotalY = 0f
 
-        if (startedExpanded) {
-            // Stage 2: swipe up or released below threshold collapses cleanly to Stage 1
-            if (velocityYPx < -550f || cur < 1.82f || (velocityYPx <= 150f && totalDy < -24f)) {
-                editMode = false
-                editingTile = null
-                settleTo(STAGE_ONE, velocityYPx)
-            } else {
-                settleTo(STAGE_TWO, velocityYPx)
-            }
-        } else if (cur < STAGE_ONE) {
-            // Pulling between closed (0f) and Stage 1 (1f)
-            when {
-                velocityYPx < -500f || (cur < 0.62f && velocityYPx < 450f) -> {
-                    closeDirectly(velocityYPx)
-                }
-                velocityYPx > 950f -> settleTo(STAGE_TWO, velocityYPx)
-                else -> settleTo(STAGE_ONE, velocityYPx)
-            }
-        } else {
-            // Stage 1 <-> Stage 2
-            when {
-                velocityYPx < -550f -> closeDirectly(velocityYPx)
-                velocityYPx > 500f || cur > 1.24f || (velocityYPx >= -150f && totalDy > 24f) -> {
+        when {
+            startedStage >= 2 -> {
+                // Stage 2: swipe up or release below threshold collapses cleanly to Stage 1
+                if (velocityYPx < -550f || cur < 1.82f || (velocityYPx <= 150f && totalDy < -24f)) {
+                    editMode = false
+                    editingTile = null
+                    settleTo(STAGE_ONE, velocityYPx)
+                } else {
                     settleTo(STAGE_TWO, velocityYPx)
                 }
-                else -> settleTo(STAGE_ONE, velocityYPx)
+            }
+            startedStage == 0 || cur < STAGE_ONE -> {
+                // First pull / below Stage 1: ALWAYS stop at Stage 1 (only close on explicit upward flick)
+                if (velocityYPx < -500f || (cur < 0.45f && totalDy < -20f)) {
+                    closeDirectly(velocityYPx)
+                } else {
+                    settleTo(STAGE_ONE, velocityYPx)
+                }
+            }
+            else -> {
+                // Deliberate second pull starting from settled Stage 1
+                when {
+                    velocityYPx < -550f || (totalDy < -32f && cur < 0.92f) -> closeDirectly(velocityYPx)
+                    velocityYPx > 650f || cur > 1.28f || (velocityYPx >= -150f && totalDy > 36f) -> {
+                        settleTo(STAGE_TWO, velocityYPx)
+                    }
+                    else -> settleTo(STAGE_ONE, velocityYPx)
+                }
             }
         }
     }
 
-    // Handle continuous initial pull from the top status-bar trigger strip (0f -> 1f -> 2f)
+    // Handle continuous initial pull from the top status-bar trigger strip:
+    // STRICTLY capped to STAGE_CLOSED..STAGE_ONE (0f..1f) so the first pull ALWAYS lands on Stage 1!
     LaunchedEffect(externalDragPx, externalDragReleaseSeq) {
         if (!isPanelVisible || isClosing) return@LaunchedEffect
         if (externalDragPx < 0f) {
-            val cur = panelProgress.value
-            val vy = externalDragVelocityY
-            when {
-                // Only close on an explicit upward flick; any short/quick downward pull opens reliably to 1f!
-                cur < STAGE_ONE && vy < -450f -> closeDirectly(vy)
-                cur > 1.24f || vy > 950f -> settleTo(STAGE_TWO, vy)
-                else -> settleTo(STAGE_ONE, vy)
+            if (externalDragVelocityY < -500f) {
+                closeDirectly(externalDragVelocityY)
+            } else {
+                settleTo(STAGE_ONE, 0f)
             }
         } else if (externalDragPx > 0f) {
             settleJob?.cancel()
             settleJob = null
-            val mapped = if (externalDragPx <= pullOpenDistancePx) {
-                (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
-            } else {
-                (STAGE_ONE + (externalDragPx - pullOpenDistancePx) / expandDistancePx)
-                    .coerceIn(STAGE_ONE, STAGE_TWO)
-            }
+            val mapped = (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
             panelProgress.snapTo(mapped)
         }
     }
@@ -785,7 +771,7 @@ fun ControlCenterOverlayHost(
                 if (size.height > 0) containerHeightPx = size.height.toFloat()
             }
     ) {
-        // 1. Android 10/11 fallback: low-res pre-blurred wallpaper bitmap scaled/faded smoothly with pull
+        // 1. Android 10/11 fallback: lightweight static blurred wallpaper bitmap (alpha-only, zero scale jank!)
         if (!useLiveWindowBlur) {
             blurredBackdrop?.let { bmp ->
                 Image(
@@ -796,38 +782,29 @@ fun ControlCenterOverlayHost(
                         .fillMaxSize()
                         .graphicsLayer {
                             val openFrac = panelProgress.value.coerceIn(0f, 1f)
-                            val backdropFrac = (openFrac * 1.18f).coerceIn(0f, 1f)
-                            alpha = backdropFrac
-                            val s = 1.035f - 0.035f * openFrac
-                            scaleX = s
-                            scaleY = s
+                            alpha = (openFrac * 1.25f).coerceIn(0f, 1f)
                         }
                 )
             }
         }
-        // 2. Dynamic Material You translucent scrim whose opacity tracks pull progress (guaranteed 1f at Stage 1+)
+        // 2. Dynamic Material You translucent scrim (alpha-only, guaranteed 1f at Stage 1+)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val openFrac = panelProgress.value.coerceIn(0f, 1f)
-                    alpha = (openFrac * 1.18f).coerceIn(0f, 1f)
+                    alpha = (openFrac * 1.25f).coerceIn(0f, 1f)
                 }
                 .background(tokens.panelBackground.copy(alpha = glassTintAlpha))
         )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                // Smooth Android 16 GPU pull-down follow + gentle overshoot + guaranteed alpha 1f when open
+                // Lightweight 60 FPS GPU translationY + alpha only (no expensive full-screen scaling!)
                 .graphicsLayer {
-                    val raw = panelProgress.value
-                    val openFrac = raw.coerceIn(0f, 1f)
-                    val yOvershoot = if (raw > 1f && raw < 1.12f) ((raw - 1f) * 20f) else 0f
-                    translationY = -(1f - openFrac) * containerHeightPx * 0.28f + yOvershoot
-                    val s = 0.962f + 0.038f * openFrac
-                    scaleX = s
-                    scaleY = s
-                    alpha = (0.35f + 0.65f * openFrac).coerceIn(0f, 1f)
+                    val openFrac = panelProgress.value.coerceIn(0f, 1f)
+                    translationY = -(1f - openFrac) * containerHeightPx * 0.25f
+                    alpha = (0.40f + 0.60f * openFrac).coerceIn(0f, 1f)
                 }
                 // Navigation bar is hidden when panel is open — keep only displayCutout inset
                 .windowInsetsPadding(WindowInsets.displayCutout)

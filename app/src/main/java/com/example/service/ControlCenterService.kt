@@ -22,7 +22,6 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -109,7 +108,6 @@ class ControlCenterService : Service() {
     private val _isPanelVisible = MutableStateFlow(false)
     private val _openedFromDrag = MutableStateFlow(false)
     private val _liveBlurActive = MutableStateFlow(false)
-    private var lastAppliedBlurRadius: Int = -1
     private var crossWindowBlurListener: Consumer<Boolean>? = null
     private var guideHideRunnable: Runnable? = null
 
@@ -173,9 +171,6 @@ class ControlCenterService : Service() {
                 _liveBlurActive.value = appWindowManager.isCrossWindowBlurEnabled
                 val listener = Consumer<Boolean> { enabled ->
                     _liveBlurActive.value = enabled
-                    if (!enabled) {
-                        lastAppliedBlurRadius = -1
-                    }
                 }
                 crossWindowBlurListener = listener
                 appWindowManager.addCrossWindowBlurEnabledListener(mainExecutor, listener)
@@ -348,48 +343,32 @@ class ControlCenterService : Service() {
         // Non-zero minimum alpha so Android's touch compositor never ignores touches
         setBackgroundColor(INVISIBLE_TOUCH_COLOR)
         var startY = 0f
+        var lastY = 0f
+        var lastDeltaY = 0f
         var opened = false
-        var velocityTracker: VelocityTracker? = null
-
-        fun finishDrag(event: MotionEvent?) {
-            val vy = if (velocityTracker != null) {
-                event?.let { velocityTracker?.addMovement(it) }
-                velocityTracker?.computeCurrentVelocity(1000)
-                val computed = velocityTracker?.yVelocity ?: 0f
-                velocityTracker?.recycle()
-                velocityTracker = null
-                computed
-            } else {
-                0f
-            }
-            if (opened) {
-                triggerReleaseVelocityY.value = vy
-                triggerReleaseSeq.value = triggerReleaseSeq.value + 1L
-                dragDeltaPx.value = -1f
-            }
-            opened = false
-        }
 
         setOnTouchListener { _, event ->
-            // NEVER drop an already-active drag gesture just because isPanelOpen flipped true mid-pull!
+            // Keep delivering an already-active drag gesture even after isPanelOpen becomes true.
             // Only ignore starting a NEW gesture while open, closing, in cooldown, or screen off.
             if (!opened && (isPanelOpen || isClosing || isInCloseCooldown() || isScreenOff(this@ControlCenterService))) {
                 return@setOnTouchListener false
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    velocityTracker?.recycle()
-                    velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
                     startY = event.rawY
+                    lastY = startY
+                    lastDeltaY = 0f
                     opened = false
                     dragDeltaPx.value = 0f
                     markTriggerActivated()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    velocityTracker?.addMovement(event)
-                    val dy = event.rawY - startY
-                    if (dy > 6f || opened) {
+                    val rawY = event.rawY
+                    val dy = rawY - startY
+                    lastDeltaY = rawY - lastY
+                    lastY = rawY
+                    if (dy > 8f || opened) {
                         markTriggerActivated()
                         val clampedDy = dy.coerceAtLeast(1f)
                         if (!opened) {
@@ -407,7 +386,15 @@ class ControlCenterService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    finishDrag(event)
+                    if (opened) {
+                        // Signal an explicit upward push only when the user clearly reversed upward
+                        val upwardCancel = event.actionMasked == MotionEvent.ACTION_UP &&
+                            lastDeltaY < -14f && (lastY - startY) < 40f
+                        triggerReleaseVelocityY.value = if (upwardCancel) -900f else 0f
+                        triggerReleaseSeq.value = triggerReleaseSeq.value + 1L
+                        dragDeltaPx.value = -1f
+                    }
+                    opened = false
                     true
                 }
                 else -> true
@@ -664,25 +651,6 @@ class ControlCenterService : Service() {
         }
     }
 
-    private fun updateLiveBlurRadius(openFrac: Float) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !_liveBlurActive.value) return
-        if (!isPanelOpen || isClosing) return
-        val view = panelView ?: return
-        val wm = panelWindowManager ?: return
-        val maxR = maxBlurRadiusPx()
-        val targetRadius = (openFrac.coerceIn(0f, 1f) * maxR).toInt()
-        val atBoundary = targetRadius == 0 || targetRadius == maxR
-        if (targetRadius == lastAppliedBlurRadius) return
-        if (!atBoundary && abs(targetRadius - lastAppliedBlurRadius) < 4) return
-        lastAppliedBlurRadius = targetRadius
-        runCatching {
-            wm.updateViewLayout(
-                view,
-                buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true, blurRadiusPx = targetRadius)
-            )
-        }
-    }
-
     /**
      * Pre-loads the ComposeView once and keeps it attached as View.GONE when closed so opening
      * and closing never pays addView/removeView or composition startup cost on Android 13/14.
@@ -743,9 +711,6 @@ class ControlCenterService : Service() {
                             isPanelVisible = visible,
                             openedFromDrag = openedFromDrag,
                             useLiveWindowBlur = liveBlurActive,
-                            onPullProgressChanged = { frac ->
-                                updateLiveBlurRadius(frac)
-                            },
                             tileHeightDp = snap.tileHeightDp,
                             brightnessHeightDp = snap.brightnessHeightDp,
                             panelOpacity = snap.panelOpacity,
@@ -835,15 +800,15 @@ class ControlCenterService : Service() {
             WallpaperBlurHelper.refreshFromSystemWallpaper(this@ControlCenterService, force = false)
         }
 
-        lastAppliedBlurRadius = 0
+        val initialBlurPx = if (_liveBlurActive.value) maxBlurRadiusPx() else 0
         runCatching {
             wm.updateViewLayout(
                 view,
-                buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true, blurRadiusPx = 0)
+                buildPanelLayoutParams(panelUsesA11yOverlay, interactive = true, blurRadiusPx = initialBlurPx)
             )
         }
 
-        // Let Compose's unified panelProgress Animatable + live blur drive the entire pull/open smoothly
+        // Let Compose's unified panelProgress Animatable drive the entire pull/open at 60 FPS
         view.animate().cancel()
         view.alpha = 1f
         view.scaleX = 1f
@@ -858,14 +823,12 @@ class ControlCenterService : Service() {
             dragDeltaPx.value = 0f
             _isPanelVisible.value = false
             _openedFromDrag.value = false
-            lastAppliedBlurRadius = -1
             return
         }
         val view = panelView
         val wm = panelWindowManager ?: appWindowManager
         isPanelOpen = false
         lastCloseMillis = System.currentTimeMillis()
-        lastAppliedBlurRadius = -1
         dragDeltaPx.value = 0f
         _isPanelVisible.value = false
         _openedFromDrag.value = false
