@@ -726,7 +726,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Discreet version footer showing exact package version + NOVO badge
+            // Discreet version footer showing exact package version
             Box(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
@@ -735,17 +735,15 @@ fun SettingsScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(tokens.surfaceCard)
-                        .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     val cleanVersion = stringResource(R.string.splash_version).removePrefix("v")
                     Text(
-                        text = "${stringResource(R.string.settings_version_fmt, cleanVersion)} •",
+                        text = stringResource(R.string.settings_version_fmt, cleanVersion),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = tokens.textSecondary
                     )
-                    NewFeatureBadge()
                 }
             }
 
@@ -967,20 +965,11 @@ private fun AnimationSpeedCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_anim_speed_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    NewFeatureBadge()
-                }
+                Text(
+                    text = stringResource(R.string.settings_anim_speed_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary
+                )
                 Text(
                     text = stringResource(R.string.settings_anim_speed_desc),
                     style = MaterialTheme.typography.bodySmall,
@@ -1357,20 +1346,11 @@ private fun BackupRestoreCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_backup_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    NewFeatureBadge()
-                }
+                Text(
+                    text = stringResource(R.string.settings_backup_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary
+                )
                 Text(
                     text = stringResource(R.string.settings_backup_desc),
                     style = MaterialTheme.typography.bodySmall,

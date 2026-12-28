@@ -22,6 +22,7 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -103,6 +104,8 @@ class ControlCenterService : Service() {
     private var batteryReceiver: BroadcastReceiver? = null
 
     private val dragDeltaPx = MutableStateFlow(0f)
+    private val triggerReleaseSeq = MutableStateFlow(0L)
+    private val triggerReleaseVelocityY = MutableStateFlow(0f)
     private val _isPanelVisible = MutableStateFlow(false)
     private val _openedFromDrag = MutableStateFlow(false)
     private val _liveBlurActive = MutableStateFlow(false)
@@ -346,42 +349,65 @@ class ControlCenterService : Service() {
         setBackgroundColor(INVISIBLE_TOUCH_COLOR)
         var startY = 0f
         var opened = false
+        var velocityTracker: VelocityTracker? = null
+
+        fun finishDrag(event: MotionEvent?) {
+            val vy = if (velocityTracker != null) {
+                event?.let { velocityTracker?.addMovement(it) }
+                velocityTracker?.computeCurrentVelocity(1000)
+                val computed = velocityTracker?.yVelocity ?: 0f
+                velocityTracker?.recycle()
+                velocityTracker = null
+                computed
+            } else {
+                0f
+            }
+            if (opened) {
+                triggerReleaseVelocityY.value = vy
+                triggerReleaseSeq.value = triggerReleaseSeq.value + 1L
+                dragDeltaPx.value = -1f
+            }
+            opened = false
+        }
+
         setOnTouchListener { _, event ->
-            // Allow pulling on the Lock Screen; only ignore while open, closing, in cooldown, or screen physically off
-            if (isPanelOpen || isClosing || isInCloseCooldown() || isScreenOff(this@ControlCenterService)) {
-                opened = false
+            // NEVER drop an already-active drag gesture just because isPanelOpen flipped true mid-pull!
+            // Only ignore starting a NEW gesture while open, closing, in cooldown, or screen off.
+            if (!opened && (isPanelOpen || isClosing || isInCloseCooldown() || isScreenOff(this@ControlCenterService))) {
                 return@setOnTouchListener false
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
                     startY = event.rawY
                     opened = false
+                    dragDeltaPx.value = 0f
                     markTriggerActivated()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    velocityTracker?.addMovement(event)
                     val dy = event.rawY - startY
-                    if (dy > 6f) {
+                    if (dy > 6f || opened) {
                         markTriggerActivated()
+                        val clampedDy = dy.coerceAtLeast(1f)
                         if (!opened) {
                             opened = true
                             _openedFromDrag.value = true
-                            dragDeltaPx.value = dy.coerceAtLeast(1f)
+                            dragDeltaPx.value = clampedDy
                             openStageOne(
                                 dismissNative = prefs.state.value.blockSystemShade,
                                 fromDrag = true
                             )
                         } else {
-                            dragDeltaPx.value = dy.coerceAtLeast(1f)
+                            dragDeltaPx.value = clampedDy
                         }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (opened) {
-                        dragDeltaPx.value = -1f
-                    }
-                    opened = false
+                    finishDrag(event)
                     true
                 }
                 else -> true
@@ -526,17 +552,21 @@ class ControlCenterService : Service() {
     }
 
     fun openStageOne(dismissNative: Boolean = true, fromDrag: Boolean = false) {
-        mainHandler.post {
-            if (isPanelOpen || isClosing || isInCloseCooldown() || isScreenOff(this)) {
-                return@post
+        val action = {
+            if (!isPanelOpen && !isClosing && !isInCloseCooldown() && !isScreenOff(this)) {
+                markTriggerActivated()
+                _openedFromDrag.value = fromDrag
+                val isLocked = isKeyguardLocked(this)
+                if (dismissNative && !isLocked && prefs.state.value.blockSystemShade) {
+                    systemController.dismissNativeShade()
+                }
+                showPanel()
             }
-            markTriggerActivated()
-            _openedFromDrag.value = fromDrag
-            val isLocked = isKeyguardLocked(this)
-            if (dismissNative && !isLocked && prefs.state.value.blockSystemShade) {
-                systemController.dismissNativeShade()
-            }
-            showPanel()
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            mainHandler.post { action() }
         }
     }
 
@@ -687,6 +717,8 @@ class ControlCenterService : Service() {
                     ThemeMode.DARK -> true
                 }
                 val dragOffset by dragDeltaPx.collectAsState()
+                val dragReleaseSeq by triggerReleaseSeq.collectAsState()
+                val dragReleaseVelY by triggerReleaseVelocityY.collectAsState()
                 val liveBlurActive by _liveBlurActive.collectAsState()
                 val openedFromDrag by _openedFromDrag.collectAsState()
                 val localizedCtx = remember(snap.appLanguage) {
@@ -706,6 +738,8 @@ class ControlCenterService : Service() {
                             tileLayout = snap.tileLayout,
                             controller = systemController,
                             externalDragPx = dragOffset,
+                            externalDragReleaseSeq = dragReleaseSeq,
+                            externalDragVelocityY = dragReleaseVelY,
                             isPanelVisible = visible,
                             openedFromDrag = openedFromDrag,
                             useLiveWindowBlur = liveBlurActive,
@@ -812,6 +846,8 @@ class ControlCenterService : Service() {
         // Let Compose's unified panelProgress Animatable + live blur drive the entire pull/open smoothly
         view.animate().cancel()
         view.alpha = 1f
+        view.scaleX = 1f
+        view.scaleY = 1f
         view.translationY = 0f
         view.visibility = View.VISIBLE
         applyFullscreenImmersive(view)

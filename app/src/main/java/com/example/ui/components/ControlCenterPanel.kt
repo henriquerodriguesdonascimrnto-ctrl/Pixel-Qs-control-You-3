@@ -271,6 +271,8 @@ fun ControlCenterOverlayHost(
     controller: SystemController,
     initialStage: Int = 1,
     externalDragPx: Float = 0f,
+    externalDragReleaseSeq: Long = 0L,
+    externalDragVelocityY: Float = 0f,
     isPanelVisible: Boolean = true,
     openedFromDrag: Boolean = false,
     useLiveWindowBlur: Boolean = false,
@@ -343,11 +345,19 @@ fun ControlCenterOverlayHost(
         (containerHeightPx * 0.36f).coerceIn(240f, 500f)
     }
 
-    // Light organic spring for open, Stage 1 <-> Stage 2 transitions, and release snap
+    // Silky Android 16 / Pixel-style spring physics with tight visibilityThreshold so progress always hits 1f/2f cleanly
     val settleSpec: AnimationSpec<Float> = remember(animationSpeed) {
         when (animationSpeed) {
-            AnimationSpeed.STANDARD -> spring(dampingRatio = 0.84f, stiffness = 360f)
-            AnimationSpeed.FAST -> spring(dampingRatio = 0.88f, stiffness = 560f)
+            AnimationSpeed.STANDARD -> spring(
+                dampingRatio = 0.86f,
+                stiffness = 420f,
+                visibilityThreshold = 0.002f
+            )
+            AnimationSpeed.FAST -> spring(
+                dampingRatio = 0.90f,
+                stiffness = 680f,
+                visibilityThreshold = 0.003f
+            )
             AnimationSpeed.DISABLED -> snap()
         }
     }
@@ -383,20 +393,27 @@ fun ControlCenterOverlayHost(
             pressedTileSlot = null
             val targetStage = if (initialStage >= 2) STAGE_TWO else STAGE_ONE
             dragStartStage = if (openedFromDrag) 1 else if (initialStage >= 2) 2 else 1
-            if (openedFromDrag) {
-                val startProgress = if (externalDragPx > 0f) {
-                    (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
-                } else {
-                    STAGE_CLOSED
-                }
+            if (openedFromDrag && externalDragPx > 0f) {
+                val startProgress = (externalDragPx / pullOpenDistancePx).coerceIn(STAGE_CLOSED, STAGE_ONE)
                 panelProgress.snapTo(startProgress)
             } else {
-                panelProgress.snapTo(STAGE_CLOSED)
+                // If opened programmatically OR the quick pull already finished before first frame,
+                // animate reliably all the way to targetStage (1f / 2f) so the panel never ghosts!
+                panelProgress.snapTo(if (openedFromDrag) 0.12f else STAGE_CLOSED)
                 settleJob = scope.launch {
-                    if (animationSpeed == AnimationSpeed.DISABLED) {
-                        panelProgress.snapTo(targetStage)
-                    } else {
-                        panelProgress.animateTo(targetStage, settleSpec)
+                    try {
+                        if (animationSpeed == AnimationSpeed.DISABLED) {
+                            panelProgress.snapTo(targetStage)
+                        } else {
+                            panelProgress.animateTo(targetStage, settleSpec)
+                            panelProgress.snapTo(targetStage)
+                        }
+                        onPullProgressChanged(targetStage.coerceIn(STAGE_CLOSED, STAGE_ONE))
+                    } finally {
+                        if (!isClosing && !isDragging && panelProgress.value in 0.01f..0.999f) {
+                            panelProgress.snapTo(targetStage)
+                            onPullProgressChanged(targetStage.coerceIn(STAGE_CLOSED, STAGE_ONE))
+                        }
                     }
                 }
             }
@@ -421,6 +438,14 @@ fun ControlCenterOverlayHost(
                 canWriteSettings = Settings.System.canWrite(context)
                 controller.refreshStatus()
             }
+        } else {
+            settleJob?.cancel()
+            settleJob = null
+            isDragging = false
+            isClosing = false
+            dragTotalY = 0f
+            panelProgress.snapTo(STAGE_CLOSED)
+            onPullProgressChanged(STAGE_CLOSED)
         }
     }
 
@@ -480,7 +505,9 @@ fun ControlCenterOverlayHost(
                     initialVelocity = normVel,
                     animationSpec = settleSpec
                 )
+                panelProgress.snapTo(target)
             }
+            onPullProgressChanged(target.coerceIn(STAGE_CLOSED, STAGE_ONE))
         }
     }
 
@@ -564,16 +591,16 @@ fun ControlCenterOverlayHost(
     }
 
     // Handle continuous initial pull from the top status-bar trigger strip (0f -> 1f -> 2f)
-    LaunchedEffect(externalDragPx) {
+    LaunchedEffect(externalDragPx, externalDragReleaseSeq) {
         if (!isPanelVisible || isClosing) return@LaunchedEffect
         if (externalDragPx < 0f) {
             val cur = panelProgress.value
-            if (cur < STAGE_ONE) {
-                if (cur >= 0.30f) settleTo(STAGE_ONE, 0f) else closeDirectly(0f)
-            } else if (cur > 1.24f) {
-                settleTo(STAGE_TWO, 0f)
-            } else {
-                settleTo(STAGE_ONE, 0f)
+            val vy = externalDragVelocityY
+            when {
+                // Only close on an explicit upward flick; any short/quick downward pull opens reliably to 1f!
+                cur < STAGE_ONE && vy < -450f -> closeDirectly(vy)
+                cur > 1.24f || vy > 950f -> settleTo(STAGE_TWO, vy)
+                else -> settleTo(STAGE_ONE, vy)
             }
         } else if (externalDragPx > 0f) {
             settleJob?.cancel()
@@ -769,35 +796,38 @@ fun ControlCenterOverlayHost(
                         .fillMaxSize()
                         .graphicsLayer {
                             val openFrac = panelProgress.value.coerceIn(0f, 1f)
-                            alpha = openFrac
-                            val s = 1.04f - 0.04f * openFrac
+                            val backdropFrac = (openFrac * 1.18f).coerceIn(0f, 1f)
+                            alpha = backdropFrac
+                            val s = 1.035f - 0.035f * openFrac
                             scaleX = s
                             scaleY = s
                         }
                 )
             }
         }
-        // 2. Dynamic Material You translucent scrim whose opacity tracks pull progress (0f..1f)
+        // 2. Dynamic Material You translucent scrim whose opacity tracks pull progress (guaranteed 1f at Stage 1+)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val openFrac = panelProgress.value.coerceIn(0f, 1f)
-                    alpha = openFrac
+                    alpha = (openFrac * 1.18f).coerceIn(0f, 1f)
                 }
                 .background(tokens.panelBackground.copy(alpha = glassTintAlpha))
         )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                // Smooth GPU pull-down follow + subtle reveal scale on panel content
+                // Smooth Android 16 GPU pull-down follow + gentle overshoot + guaranteed alpha 1f when open
                 .graphicsLayer {
-                    val openFrac = panelProgress.value.coerceIn(0f, 1f)
-                    translationY = -(1f - openFrac) * containerHeightPx * 0.36f
-                    val s = 0.965f + 0.035f * openFrac
+                    val raw = panelProgress.value
+                    val openFrac = raw.coerceIn(0f, 1f)
+                    val yOvershoot = if (raw > 1f && raw < 1.12f) ((raw - 1f) * 20f) else 0f
+                    translationY = -(1f - openFrac) * containerHeightPx * 0.28f + yOvershoot
+                    val s = 0.962f + 0.038f * openFrac
                     scaleX = s
                     scaleY = s
-                    alpha = (0.15f + 0.85f * openFrac).coerceIn(0f, 1f)
+                    alpha = (0.35f + 0.65f * openFrac).coerceIn(0f, 1f)
                 }
                 // Navigation bar is hidden when panel is open — keep only displayCutout inset
                 .windowInsetsPadding(WindowInsets.displayCutout)
