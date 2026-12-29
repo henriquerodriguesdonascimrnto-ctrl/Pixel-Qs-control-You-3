@@ -826,7 +826,7 @@ class ControlCenterService : Service() {
             }
         }
         deferredOpenRefreshRunnable = refreshTask
-        mainHandler.postDelayed(refreshTask, 620L)
+        mainHandler.postDelayed(refreshTask, 480L)
     }
 
     private fun hidePanel(immediate: Boolean = false) {
