@@ -300,7 +300,7 @@ fun ControlCenterOverlayHost(
     val blurredBackdrop by WallpaperBlurHelper.blurredBackdrop.collectAsState()
 
     // Single animateFloatAsState drives Control Center open/close lifecycle:
-    // - Open: expressive Pixel spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+    // - Open: plush, slow Material You spring(dampingRatio = 0.76f, stiffness = 155f)
     // - Close: fast tween(180ms, FastOutSlowInEasing) with finishedListener removing overlay at exact 0f
     var isClosing by remember { mutableStateOf(false) }
     var isOpenTargetReady by remember { mutableStateOf(!openedFromDrag) }
@@ -345,7 +345,7 @@ fun ControlCenterOverlayHost(
     var canWriteSettings by remember { mutableStateOf(Settings.System.canWrite(context)) }
 
     val pullOpenDistancePx = remember(containerHeightPx) {
-        (containerHeightPx * 0.34f).coerceIn(240f, 440f)
+        (containerHeightPx * 0.44f).coerceIn(320f, 620f)
     }
     val expandDistancePx = remember(containerHeightPx) {
         (containerHeightPx * 0.28f).coerceIn(200f, 380f)
@@ -358,13 +358,13 @@ fun ControlCenterOverlayHost(
         when (animationSpeed) {
             AnimationSpeed.DISABLED -> snap()
             AnimationSpeed.FAST -> spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMedium,
+                dampingRatio = 0.80f,
+                stiffness = 280f,
                 visibilityThreshold = 0.001f
             )
             AnimationSpeed.STANDARD -> spring(
-                dampingRatio = 0.72f,
-                stiffness = Spring.StiffnessMediumLow,
+                dampingRatio = 0.76f,
+                stiffness = 155f,
                 visibilityThreshold = 0.001f
             )
         }
@@ -464,9 +464,9 @@ fun ControlCenterOverlayHost(
                 isOpenTargetReady = true
             }
 
-            // Wait until opening spring finishes (~380ms) before running IPC/permission/wallpaper checks
+            // Wait until the plush opening spring finishes (~620ms) before running IPC/permission/wallpaper checks
             // so the animation NEVER hitches mid-way!
-            delay(380L)
+            delay(620L)
             nowMillis = System.currentTimeMillis()
             hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
             canWriteSettings = Settings.System.canWrite(context)
@@ -900,7 +900,7 @@ fun ControlCenterOverlayHost(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = (currentOpenProgress() / 0.65f).coerceIn(0f, 1f)
+                            alpha = (currentOpenProgress() / 0.78f).coerceIn(0f, 1f)
                         }
                 )
             }
@@ -910,7 +910,7 @@ fun ControlCenterOverlayHost(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    alpha = (currentOpenProgress() / 0.65f).coerceIn(0f, 1f)
+                    alpha = (currentOpenProgress() / 0.78f).coerceIn(0f, 1f)
                 }
                 .background(tokens.panelBackground.copy(alpha = glassTintAlpha))
         )
@@ -921,21 +921,21 @@ fun ControlCenterOverlayHost(
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(top = 12.dp)
         ) {
-            // BLOCK 1A (0.0f..0.65f): Clock, date, carrier & status icons (-120f -> 0f, kink-free spring tail)
+            // BLOCK 1A (0.0f..0.78f): Clock, date, carrier & status icons (-140f -> 0f, plush Material You glide)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .graphicsLayer {
                         val p = currentOpenProgress()
-                        val b1Pos = if (p <= 0.65f) {
-                            val t = p.coerceAtLeast(0f) / 0.65f
+                        val b1Pos = if (p <= 0.78f) {
+                            val t = p.coerceAtLeast(0f) / 0.78f
                             1f - (1f - t) * (1f - t)
                         } else {
-                            1f + (p - 1f).coerceAtLeast(0f) * 0.8f
+                            1f + (p - 1f).coerceAtLeast(0f) * 0.9f
                         }
-                        alpha = (p / 0.65f).coerceIn(0f, 1f)
-                        translationY = -120f * (1f - b1Pos)
+                        alpha = (p / 0.72f).coerceIn(0f, 1f)
+                        translationY = -140f * (1f - b1Pos)
                     }
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
@@ -1012,7 +1012,7 @@ fun ControlCenterOverlayHost(
                         )
                 )
 
-                // BLOCK 1B (0.0f..0.65f): Quick tiles (-120f -> 0f, scale 0.88f -> 1.0f, kink-free spring tail)
+                // BLOCK 1B (0.0f..0.78f): Quick tiles (-140f -> 0f, scale 0.88f -> 1.0f, plush Material You glide)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1020,15 +1020,15 @@ fun ControlCenterOverlayHost(
                         .zIndex(1f)
                         .graphicsLayer {
                             val p = currentOpenProgress()
-                            val b1Pos = if (p <= 0.65f) {
-                                val t = p.coerceAtLeast(0f) / 0.65f
+                            val b1Pos = if (p <= 0.78f) {
+                                val t = p.coerceAtLeast(0f) / 0.78f
                                 1f - (1f - t) * (1f - t)
                             } else {
-                                1f + (p - 1f).coerceAtLeast(0f) * 0.8f
+                                1f + (p - 1f).coerceAtLeast(0f) * 0.9f
                             }
                             val s = 0.88f + 0.12f * b1Pos
-                            alpha = (p / 0.65f).coerceIn(0f, 1f)
-                            translationY = -120f * (1f - b1Pos)
+                            alpha = (p / 0.72f).coerceIn(0f, 1f)
+                            translationY = -140f * (1f - b1Pos)
                             scaleX = s
                             scaleY = s
                             transformOrigin = TransformOrigin(0.5f, 0.15f)
@@ -1524,13 +1524,13 @@ fun ControlCenterOverlayHost(
                         onDragDelta = ::applyPanelDrag,
                         onDragEnd = ::settleDrag
                     ),
-                    // BLOCK 2 (0.30f..1.0f): Single static GPU block (-80f -> 0f, alpha, zero per-card anims!)
+                    // BLOCK 2 (0.26f..1.0f): Single static GPU block (-110f -> 0f, alpha, zero per-card anims!)
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(if (showNotificationsInteractive) 2f else -1f)
                         .padding(top = compactGridHeightDp + 12.dp)
                         .graphicsLayer {
-                            val b2Raw = (currentOpenProgress() - 0.30f) / 0.70f
+                            val b2Raw = (currentOpenProgress() - 0.26f) / 0.74f
                             val b2Alpha = b2Raw.coerceIn(0f, 1f)
                             val b2Pos = if (b2Raw <= 1f) {
                                 val t = b2Raw.coerceIn(0f, 1f)
@@ -1547,7 +1547,7 @@ fun ControlCenterOverlayHost(
                             translationY = if (stage1Fade <= 0.01f) {
                                 containerHeightPx
                             } else {
-                                (e * travel * 0.45f) - 80f * (1f - b2Pos)
+                                (e * travel * 0.45f) - 110f * (1f - b2Pos)
                             }
                         }
                         .panelVerticalDragInterceptor(
