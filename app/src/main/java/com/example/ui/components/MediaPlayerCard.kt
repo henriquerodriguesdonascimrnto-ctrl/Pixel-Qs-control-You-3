@@ -129,11 +129,6 @@ fun SwipeableMediaPlayerCard(
                 Box(modifier = Modifier.background(Color.Transparent))
             }
         ) {
-            val offsetFade = runCatching {
-                val dx = dismissState.requireOffset()
-                (1f - (abs(dx) / 480f)).coerceIn(0.16f, 1f)
-            }.getOrDefault(1f)
-
             DynamicMediaPlayerCard(
                 media = media,
                 isPanelVisible = isPanelVisible,
@@ -143,7 +138,10 @@ fun SwipeableMediaPlayerCard(
                 onSeekTo = onSeekTo,
                 onOpenOutput = onOpenOutput,
                 onOpenApp = onOpenApp,
-                modifier = Modifier.graphicsLayer { alpha = offsetFade }
+                modifier = Modifier.graphicsLayer {
+                    val dx = runCatching { dismissState.requireOffset() }.getOrDefault(0f)
+                    alpha = (1f - (abs(dx) / 480f)).coerceIn(0.16f, 1f)
+                }
             )
         }
     }

@@ -668,7 +668,7 @@ class ControlCenterService : Service() {
         val view = ComposeView(this).apply {
             visibility = View.GONE
             alpha = 0f
-            translationY = -resources.displayMetrics.heightPixels.toFloat() * 0.12f
+            translationY = 0f
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
@@ -847,6 +847,7 @@ class ControlCenterService : Service() {
         view.animate().cancel()
         if (immediate || closeDurationMs == 0L) {
             isClosing = false
+            view.setLayerType(View.LAYER_TYPE_NONE, null)
             view.alpha = 0f
             view.translationY = 0f
             view.visibility = View.GONE

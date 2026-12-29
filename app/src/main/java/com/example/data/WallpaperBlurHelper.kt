@@ -37,10 +37,15 @@ import kotlin.math.min
 object WallpaperBlurHelper {
 
     private const val BLUR_TARGET_WIDTH = 96
+    private const val BLUR_TARGET_WIDTH_LEGACY = 72
     private const val BLUR_PASS_ONE_RADIUS = 14
     private const val BLUR_PASS_TWO_RADIUS = 10
+    private const val BLUR_LEGACY_RADIUS = 12
     private const val CACHED_PICKED_FILE = "cached_picked_wallpaper_blur.png"
     private const val CACHED_SYSTEM_FILE = "cached_system_wallpaper_blur.png"
+
+    private fun targetBlurWidth(): Int =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) BLUR_TARGET_WIDTH_LEGACY else BLUR_TARGET_WIDTH
 
     private val _blurredBackdrop = MutableStateFlow<ImageBitmap?>(null)
     val blurredBackdrop: StateFlow<ImageBitmap?> = _blurredBackdrop.asStateFlow()
@@ -115,9 +120,10 @@ object WallpaperBlurHelper {
                 appCtx.contentResolver.openInputStream(uri)?.use {
                     BitmapFactory.decodeStream(it, null, opts)
                 }
+                val blurWidth = targetBlurWidth()
                 var inSample = 1
-                while (opts.outWidth / (inSample * 2) >= BLUR_TARGET_WIDTH &&
-                    opts.outHeight / (inSample * 2) >= BLUR_TARGET_WIDTH
+                while (opts.outWidth / (inSample * 2) >= blurWidth &&
+                    opts.outHeight / (inSample * 2) >= blurWidth
                 ) {
                     inSample *= 2
                 }
@@ -127,8 +133,8 @@ object WallpaperBlurHelper {
                 } ?: return@runCatching
 
                 val aspect = (raw.height.toFloat() / raw.width.coerceAtLeast(1)).coerceIn(0.8f, 2.3f)
-                val targetH = (BLUR_TARGET_WIDTH * aspect).toInt().coerceIn(96, 220)
-                val small = Bitmap.createScaledBitmap(raw, BLUR_TARGET_WIDTH, targetH, true)
+                val targetH = (blurWidth * aspect).toInt().coerceIn(72, 220)
+                val small = Bitmap.createScaledBitmap(raw, blurWidth, targetH, true)
                 if (small !== raw) raw.recycle()
                 val blurred = doubleStackBlur(small)
                 if (blurred !== small) small.recycle()
@@ -143,13 +149,14 @@ object WallpaperBlurHelper {
     private fun tryReadSystemWallpaperBitmap(context: Context): Bitmap? {
         val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return null
 
+        val blurWidth = targetBlurWidth()
         // Try direct drawable APIs (works on Android 8–12 and devices permitting read)
         val drawable: Drawable? = runCatching { wm.drawable }.getOrNull()
             ?: runCatching { wm.fastDrawable }.getOrNull()
             ?: runCatching { wm.peekDrawable() }.getOrNull()
 
         if (drawable != null) {
-            val bmp = runCatching { drawableToDownscaledBitmap(drawable, BLUR_TARGET_WIDTH) }.getOrNull()
+            val bmp = runCatching { drawableToDownscaledBitmap(drawable, blurWidth) }.getOrNull()
             if (bmp != null) return bmp
         }
 
@@ -160,8 +167,8 @@ object WallpaperBlurHelper {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
                     var inSample = 1
-                    while (bounds.outWidth / (inSample * 2) >= BLUR_TARGET_WIDTH &&
-                        bounds.outHeight / (inSample * 2) >= BLUR_TARGET_WIDTH
+                    while (bounds.outWidth / (inSample * 2) >= blurWidth &&
+                        bounds.outHeight / (inSample * 2) >= blurWidth
                     ) {
                         inSample *= 2
                     }
@@ -169,8 +176,8 @@ object WallpaperBlurHelper {
                     val raw = BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, decodeOpts)
                         ?: return@use null
                     val aspect = (raw.height.toFloat() / raw.width.coerceAtLeast(1)).coerceIn(0.8f, 2.3f)
-                    val targetH = (BLUR_TARGET_WIDTH * aspect).toInt().coerceIn(96, 220)
-                    val small = Bitmap.createScaledBitmap(raw, BLUR_TARGET_WIDTH, targetH, true)
+                    val targetH = (blurWidth * aspect).toInt().coerceIn(72, 220)
+                    val small = Bitmap.createScaledBitmap(raw, blurWidth, targetH, true)
                     if (small !== raw) raw.recycle()
                     small
                 }
@@ -224,15 +231,36 @@ object WallpaperBlurHelper {
         return runCatching {
             val file = File(context.filesDir, filename)
             if (!file.exists()) return@runCatching null
-            BitmapFactory.decodeFile(file.absolutePath)
+            val opts = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+            } else {
+                null
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
         }.getOrNull()
     }
 
     private fun doubleStackBlur(src: Bitmap): Bitmap {
-        val pass1 = fastStackBlur(src, BLUR_PASS_ONE_RADIUS)
-        val pass2 = fastStackBlur(pass1, BLUR_PASS_TWO_RADIUS)
-        if (pass1 !== src && pass1 !== pass2) pass1.recycle()
-        return pass2
+        val result = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            // Single fast pass on Android 8–11 halves CPU time and still renders silky-smooth when upscaled
+            fastStackBlur(src, BLUR_LEGACY_RADIUS)
+        } else {
+            val pass1 = fastStackBlur(src, BLUR_PASS_ONE_RADIUS)
+            val pass2 = fastStackBlur(pass1, BLUR_PASS_TWO_RADIUS)
+            if (pass1 !== src && pass1 !== pass2) pass1.recycle()
+            pass2
+        }
+        return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && result.config != Bitmap.Config.RGB_565) {
+            val compact = result.copy(Bitmap.Config.RGB_565, false)
+            if (compact != null && compact !== result) {
+                result.recycle()
+                compact
+            } else {
+                result
+            }
+        } else {
+            result
+        }
     }
 
     private fun drawableToDownscaledBitmap(drawable: Drawable, targetWidth: Int): Bitmap {

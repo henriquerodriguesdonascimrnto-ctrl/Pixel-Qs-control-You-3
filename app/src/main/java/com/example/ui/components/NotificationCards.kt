@@ -1,12 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,13 +69,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.AnimationSpeed
 import com.example.data.MediaPlaybackState
 import com.example.data.NotificationActionItem
 import com.example.data.NotificationItem
 import com.example.ui.theme.PixelQsThemeTokens
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,51 +101,20 @@ fun NotificationsSection(
     onMediaOpenOutput: () -> Unit = {},
     onMediaOpenApp: () -> Unit = {},
     onMediaDismiss: () -> Unit = {},
-    archProgressProvider: () -> Float = { 1f },
-    cascadeEpoch: Long = 0L,
-    animationSpeed: AnimationSpeed = AnimationSpeed.STANDARD,
     modifier: Modifier = Modifier,
     headerModifier: Modifier = Modifier
 ) {
     val tokens = PixelQsThemeTokens.current
-    val archDropPx = with(androidx.compose.ui.platform.LocalDensity.current) { 32.dp.toPx() }
     val sharedTimeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    // One-shot cascade tracking per Control Center open — NEVER re-triggers while scrolling!
-    val animatedKeys = remember(cascadeEpoch) { HashSet<String>(16) }
-    var cascadeActive by remember(cascadeEpoch) { mutableStateOf(cascadeEpoch > 0L) }
-    LaunchedEffect(cascadeEpoch, isPanelVisible) {
-        if (!isPanelVisible || animationSpeed == AnimationSpeed.DISABLED) {
-            cascadeActive = false
-        } else if (cascadeEpoch > 0L) {
-            cascadeActive = true
-            delay(if (animationSpeed == AnimationSpeed.STANDARD) 750L else 420L)
-            cascadeActive = false
-        }
-    }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress && cascadeActive) {
-            cascadeActive = false
-        }
-    }
-
     Column(modifier = modifier.fillMaxWidth()) {
-        // Dynamic Media Player sits directly above notifications (clean translationY + alpha only)
-        AnimatedVisibility(
-            visible = mediaState.isActive,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160))
-        ) {
+        // Dynamic Media Player sits directly above notifications as part of static Block 2
+        if (mediaState.isActive) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .then(headerModifier)
-                    .graphicsLayer {
-                        val arch = archProgressProvider()
-                        alpha = (arch * 1.6f).coerceIn(0f, 1f)
-                        translationY = (1f - arch) * (archDropPx * 0.45f)
-                    }
             ) {
                 SwipeableMediaPlayerCard(
                     media = mediaState,
@@ -189,11 +148,6 @@ fun NotificationsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = true)
-                .graphicsLayer {
-                    val arch = archProgressProvider()
-                    translationY = (1f - arch) * archDropPx
-                    alpha = (arch * 1.5f).coerceIn(0f, 1f)
-                }
                 .clip(sheetShape)
                 .background(sheetFill)
                 .testTag("notifications_arch_sheet")
@@ -252,69 +206,15 @@ fun NotificationsSection(
                             items = notifications,
                             key = { _, item -> item.key },
                             contentType = { _, _ -> "notification_card" }
-                        ) { index, item ->
-                            val shouldCascade = cascadeActive &&
-                                index < 8 &&
-                                isPanelVisible &&
-                                animationSpeed != AnimationSpeed.DISABLED &&
-                                animatedKeys.add(item.key)
-
-                            val entryScale = remember(cascadeEpoch, item.key) {
-                                Animatable(if (shouldCascade) 0.94f else 1f)
-                            }
-                            val entryAlpha = remember(cascadeEpoch, item.key) {
-                                Animatable(if (shouldCascade) 0f else 1f)
-                            }
-
-                            LaunchedEffect(cascadeEpoch, item.key) {
-                                if (shouldCascade) {
-                                    val staggerStepMs = if (animationSpeed == AnimationSpeed.STANDARD) 58L else 32L
-                                    val alphaMs = if (animationSpeed == AnimationSpeed.STANDARD) 180 else 110
-                                    val zoomPeakMs = if (animationSpeed == AnimationSpeed.STANDARD) 140 else 85
-                                    delay(index * staggerStepMs)
-                                    val aJob = launch {
-                                        entryAlpha.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = tween(durationMillis = alphaMs, easing = FastOutSlowInEasing)
-                                        )
-                                    }
-                                    val sJob = launch {
-                                        entryScale.animateTo(
-                                            targetValue = 1.022f,
-                                            animationSpec = tween(durationMillis = zoomPeakMs, easing = FastOutSlowInEasing)
-                                        )
-                                        entryScale.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.72f,
-                                                stiffness = 440f,
-                                                visibilityThreshold = 0.001f
-                                            )
-                                        )
-                                        entryScale.snapTo(1f)
-                                    }
-                                    aJob.join()
-                                    sJob.join()
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier.graphicsLayer {
-                                    val s = entryScale.value
-                                    scaleX = s
-                                    scaleY = s
-                                    alpha = entryAlpha.value
-                                }
-                            ) {
-                                SwipeableNotificationCard(
-                                    item = item,
-                                    timeFormatter = sharedTimeFormatter,
-                                    onClick = { onNotificationClick(item) },
-                                    onAction = { action -> onNotificationAction(item, action) },
-                                    onSendReply = { action, text -> onSendInlineReply(item, action, text) },
-                                    onDismiss = { onDismiss(item.key) }
-                                )
-                            }
+                        ) { _, item ->
+                            SwipeableNotificationCard(
+                                item = item,
+                                timeFormatter = sharedTimeFormatter,
+                                onClick = { onNotificationClick(item) },
+                                onAction = { action -> onNotificationAction(item, action) },
+                                onSendReply = { action, text -> onSendInlineReply(item, action, text) },
+                                onDismiss = { onDismiss(item.key) }
+                            )
                         }
 
                         // Compact QPR1 bottom footer: [History pill]  [ Clear all wide pill ]  [Settings pill]
@@ -669,8 +569,8 @@ private fun SwipeableNotificationCard(
                 }
             }
 
-            // Expanded Native Actions (styled in Material You primary!) & Inline RemoteInput Reply
-            AnimatedVisibility(visible = expanded && item.actions.isNotEmpty()) {
+            // Expanded Native Actions (styled in Material You primary!) & Inline RemoteInput Reply (zero per-item transition)
+            if (expanded && item.actions.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
