@@ -165,7 +165,6 @@ private data class ResolvedTileSpec(
 )
 
 private enum class DragAxis { UNDECIDED, VERTICAL, HORIZONTAL }
-private enum class PanelDragMode { NONE, CLOSING, EXPANDING }
 
 private const val STAGE_CLOSED = 0f
 private const val STAGE_ONE = 1f
@@ -301,17 +300,16 @@ fun ControlCenterOverlayHost(
     val blurredBackdrop by WallpaperBlurHelper.blurredBackdrop.collectAsState()
 
     // Single animateFloatAsState drives Control Center open/close lifecycle:
-    // - Open: Pixel spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-    // - Close: fast tween(180ms, FastOutSlowInEasing) with finishedListener removing overlay at 0f
+    // - Open: expressive Pixel spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+    // - Close: fast tween(180ms, FastOutSlowInEasing) with finishedListener removing overlay at exact 0f
     var isClosing by remember { mutableStateOf(false) }
     var isOpenTargetReady by remember { mutableStateOf(!openedFromDrag) }
     var isDraggingOpen by remember { mutableStateOf(false) }
     var dragOpenStartFloor by remember { mutableFloatStateOf(0f) }
     var closeScaleRatio by remember { mutableFloatStateOf(1f) }
-    var dragMode by remember { mutableStateOf(PanelDragMode.NONE) }
 
     val dragOpenProgress = remember { Animatable(if (openedFromDrag) 0f else 1f) }
-    // Separate lightweight Animatable strictly for Stage 1 (0f) <-> Stage 2 (1f)
+    // Direct Stage 1 (0f) <-> Stage 2 (1f) Animatable (restored responsive feel, zero dragMode lock)
     val expandProgress = remember { Animatable(if (initialStage >= 2) 1f else 0f) }
 
     var dragStartStage by remember { mutableIntStateOf(if (initialStage >= 2) 2 else 1) }
@@ -341,35 +339,33 @@ fun ControlCenterOverlayHost(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     var listConsumedInGesture by remember { mutableStateOf(false) }
 
-    // Cached permission flags — refreshed only on panel open / 5s tick, NEVER during drag
+    // Cached permission flags — refreshed AFTER opening animation settles, never mid-spring
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var hasListenerAccess by remember { mutableStateOf(false) }
-    var canWriteSettings by remember { mutableStateOf(false) }
+    var hasListenerAccess by remember { mutableStateOf(PermissionHelper.isNotificationListenerEnabled(context)) }
+    var canWriteSettings by remember { mutableStateOf(Settings.System.canWrite(context)) }
 
     val pullOpenDistancePx = remember(containerHeightPx) {
         (containerHeightPx * 0.34f).coerceIn(240f, 440f)
     }
     val expandDistancePx = remember(containerHeightPx) {
-        (containerHeightPx * 0.32f).coerceIn(220f, 420f)
+        (containerHeightPx * 0.28f).coerceIn(200f, 380f)
     }
     val closeDistancePx = remember(containerHeightPx) {
         (containerHeightPx * 0.36f).coerceIn(240f, 500f)
     }
-    val block1SlidePx = remember(density) { with(density) { 36.dp.toPx() } }
-    val block2SlidePx = remember(density) { with(density) { 42.dp.toPx() } }
 
     val openSpring: AnimationSpec<Float> = remember(animationSpeed) {
         when (animationSpeed) {
             AnimationSpeed.DISABLED -> snap()
             AnimationSpeed.FAST -> spring(
-                dampingRatio = 0.82f,
+                dampingRatio = 0.78f,
                 stiffness = Spring.StiffnessMedium,
-                visibilityThreshold = 0.002f
+                visibilityThreshold = 0.001f
             )
             AnimationSpeed.STANDARD -> spring(
-                dampingRatio = 0.78f,
+                dampingRatio = 0.72f,
                 stiffness = Spring.StiffnessMediumLow,
-                visibilityThreshold = 0.002f
+                visibilityThreshold = 0.001f
             )
         }
     }
@@ -377,12 +373,12 @@ fun ControlCenterOverlayHost(
         when (animationSpeed) {
             AnimationSpeed.DISABLED -> snap()
             AnimationSpeed.FAST -> spring(
-                dampingRatio = 0.88f,
-                stiffness = 620f,
-                visibilityThreshold = 0.003f
+                dampingRatio = 0.90f,
+                stiffness = 680f,
+                visibilityThreshold = 0.002f
             )
             AnimationSpeed.STANDARD -> spring(
-                dampingRatio = 0.84f,
+                dampingRatio = 0.86f,
                 stiffness = 420f,
                 visibilityThreshold = 0.002f
             )
@@ -403,7 +399,8 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    val openTarget = if (isPanelVisible && isOpenTargetReady && !isClosing) 1f else 0f
+    // Immediate frame-0 trigger on non-drag open so opening never stalls waiting for LaunchedEffect
+    val openTarget = if (isPanelVisible && (!openedFromDrag || isOpenTargetReady) && !isClosing) 1f else 0f
     val openSpec: AnimationSpec<Float> = remember(isClosing, openSpring, closeDurationMs, animationSpeed) {
         when {
             animationSpeed == AnimationSpeed.DISABLED -> snap()
@@ -433,14 +430,13 @@ fun ControlCenterOverlayHost(
         else -> openProgressState.value
     }
 
-    // Emit only discrete reset on hide/open; never spam WindowManager every drag frame
+    // Reset state cleanly on open/hide; defer heavy refreshes until AFTER the opening spring settles
     LaunchedEffect(isPanelVisible) {
         if (isPanelVisible) {
             settleJob?.cancel()
             settleJob = null
             isClosing = false
             isDragging = false
-            dragMode = PanelDragMode.NONE
             listConsumedInGesture = false
             dragTotalY = 0f
             closeScaleRatio = 1f
@@ -468,6 +464,9 @@ fun ControlCenterOverlayHost(
                 isOpenTargetReady = true
             }
 
+            // Wait until opening spring finishes (~380ms) before running IPC/permission/wallpaper checks
+            // so the animation NEVER hitches mid-way!
+            delay(380L)
             nowMillis = System.currentTimeMillis()
             hasListenerAccess = PermissionHelper.isNotificationListenerEnabled(context)
             canWriteSettings = Settings.System.canWrite(context)
@@ -480,7 +479,6 @@ fun ControlCenterOverlayHost(
                     discoveredThirdPartyTiles = found
                 }
             }
-            PixelNotificationListener.instance?.refreshMediaSessions()
             while (true) {
                 delay(5_000L)
                 nowMillis = System.currentTimeMillis()
@@ -495,7 +493,6 @@ fun ControlCenterOverlayHost(
             isDraggingOpen = false
             isOpenTargetReady = false
             isClosing = false
-            dragMode = PanelDragMode.NONE
             listConsumedInGesture = false
             dragTotalY = 0f
             dragOpenStartFloor = 0f
@@ -535,7 +532,6 @@ fun ControlCenterOverlayHost(
         val raw = openProgressState.value
         isDraggingOpen = false
         isDragging = false
-        dragMode = PanelDragMode.NONE
         dragTotalY = 0f
         editMode = false
         editingTile = null
@@ -575,60 +571,81 @@ fun ControlCenterOverlayHost(
         isDragging = true
         dragTotalY = 0f
         dragStartStage = if (exp >= 0.45f) 2 else 1
-        dragMode = if (exp > 0.01f) PanelDragMode.EXPANDING else PanelDragMode.NONE
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             expandProgress.stop()
         }
     }
 
+    // Restored direct Stage 1 <-> Stage 2 tracking:
+    // No sticky dragMode lock — pulling down ANY time from Stage 1 directly opens Stage 2!
     fun applyPanelDrag(deltaY: Float) {
         if (isClosing || editMode || editingTile != null || showPowerCard || showNotificationHistoryModal) return
         if (!isDragging) beginPanelDrag()
         dragTotalY += deltaY
 
-        if (dragMode == PanelDragMode.NONE) {
-            if (deltaY < 0f) {
-                dragMode = PanelDragMode.CLOSING
-                val curOpen = currentOpenProgress().coerceIn(0f, 1f)
-                isDraggingOpen = true
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    dragOpenProgress.snapTo(curOpen)
-                }
-            } else if (deltaY > 0f) {
-                dragMode = PanelDragMode.EXPANDING
-            }
-        }
-
-        when (dragMode) {
-            PanelDragMode.CLOSING -> {
-                val next = (dragOpenProgress.value + deltaY / closeDistancePx).coerceIn(0f, 1f)
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    if (!isClosing) dragOpenProgress.snapTo(next)
-                }
-            }
-            PanelDragMode.EXPANDING -> {
-                val next = (expandProgress.value + deltaY / expandDistancePx).coerceIn(0f, 1f)
+        val exp = expandProgress.value
+        when {
+            dragStartStage >= 2 || exp > 0.005f -> {
+                // Smoothly drag Stage 1 <-> Stage 2
+                val next = (exp + deltaY / expandDistancePx).coerceIn(0f, 1f)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     if (!isClosing) expandProgress.snapTo(next)
                 }
             }
-            PanelDragMode.NONE -> Unit
+            deltaY < 0f -> {
+                // Pulling UP from settled Stage 1 slides openProgress toward closing (0f)
+                val base = if (isDraggingOpen) dragOpenProgress.value else currentOpenProgress().coerceIn(0f, 1f)
+                val next = (base + deltaY / closeDistancePx).coerceIn(0f, 1f)
+                if (!isDraggingOpen) isDraggingOpen = true
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    if (!isClosing) dragOpenProgress.snapTo(next)
+                }
+            }
+            isDraggingOpen && dragOpenProgress.value < 0.995f -> {
+                // Reversing back DOWN while closing smoothly restores openProgress first, then overflows into Stage 2
+                val curOpen = dragOpenProgress.value
+                val nextOpen = curOpen + deltaY / closeDistancePx
+                if (nextOpen >= 1f) {
+                    val overflowPx = (nextOpen - 1f) * closeDistancePx
+                    isDraggingOpen = false
+                    val nextExp = (overflowPx / expandDistancePx).coerceIn(0f, 1f)
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (!isClosing) {
+                            dragOpenProgress.snapTo(1f)
+                            expandProgress.snapTo(nextExp)
+                        }
+                    }
+                } else {
+                    val clamped = nextOpen.coerceIn(0f, 1f)
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (!isClosing) dragOpenProgress.snapTo(clamped)
+                    }
+                }
+            }
+            else -> {
+                // Deliberate pull DOWN from Stage 1 -> immediately expands straight to Stage 2!
+                if (isDraggingOpen) isDraggingOpen = false
+                val next = (exp + deltaY / expandDistancePx).coerceIn(0f, 1f)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    if (!isClosing) expandProgress.snapTo(next)
+                }
+            }
         }
     }
 
     fun settleDrag(velocityYPx: Float = 0f) {
         if (isClosing) return
         val totalDy = dragTotalY
-        val mode = dragMode
         val startedStage = dragStartStage
+        val closingPull = isDraggingOpen && expandProgress.value <= 0.005f
+        val curOpen = dragOpenProgress.value
+        val curExp = expandProgress.value
         isDragging = false
-        dragMode = PanelDragMode.NONE
         dragTotalY = 0f
 
-        when (mode) {
-            PanelDragMode.CLOSING -> {
-                val cur = dragOpenProgress.value
-                if (velocityYPx < -450f || cur < 0.86f || (velocityYPx <= 150f && totalDy < -28f)) {
+        when {
+            closingPull && curOpen < 0.999f -> {
+                if (velocityYPx < -450f || curOpen < 0.86f || (velocityYPx <= 150f && totalDy < -28f)) {
                     closeDirectly()
                 } else {
                     settleJob?.cancel()
@@ -643,30 +660,24 @@ fun ControlCenterOverlayHost(
                     }
                 }
             }
-            PanelDragMode.EXPANDING -> {
-                val cur = expandProgress.value
-                if (startedStage >= 2) {
-                    if (velocityYPx < -550f || cur < 0.82f || (velocityYPx <= 150f && totalDy < -24f)) {
-                        editMode = false
-                        editingTile = null
-                        settleExpandTo(0f, velocityYPx)
-                    } else {
-                        settleExpandTo(1f, velocityYPx)
-                    }
+            startedStage >= 2 -> {
+                if (isDraggingOpen) isDraggingOpen = false
+                // Stage 2: swipe up or release below threshold collapses cleanly to Stage 1
+                if (velocityYPx < -500f || curExp < 0.82f || (velocityYPx <= 150f && totalDy < -24f)) {
+                    editMode = false
+                    editingTile = null
+                    settleExpandTo(0f, velocityYPx)
                 } else {
-                    if (velocityYPx > 650f || cur > 0.28f || (velocityYPx >= -150f && totalDy > 36f)) {
-                        settleExpandTo(1f, velocityYPx)
-                    } else {
-                        settleExpandTo(0f, velocityYPx)
-                    }
+                    settleExpandTo(1f, velocityYPx)
                 }
             }
-            PanelDragMode.NONE -> {
-                if (isDraggingOpen) {
-                    isDraggingOpen = false
-                }
-                if (expandProgress.value in 0.005f..0.995f) {
-                    settleExpandTo(if (startedStage >= 2) 1f else 0f, velocityYPx)
+            else -> {
+                if (isDraggingOpen) isDraggingOpen = false
+                // Stage 1: easy, natural pull down expands smoothly to Stage 2
+                if (velocityYPx > 480f || curExp > 0.20f || (velocityYPx >= -150f && totalDy > 28f)) {
+                    settleExpandTo(1f, velocityYPx)
+                } else if (curExp > 0.001f) {
+                    settleExpandTo(0f, velocityYPx)
                 }
             }
         }
@@ -694,7 +705,8 @@ fun ControlCenterOverlayHost(
         }
     }
 
-    val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !showNotificationHistoryModal && !isClosing
+    // Keep !isClosing OUT of gesturesEnabled so pointerInput/nestedScroll never tear down mid-close!
+    val gesturesEnabled = !editMode && editingTile == null && !showPowerCard && !showNotificationHistoryModal
     val showNotificationsInteractive by remember {
         derivedStateOf { expandProgress.value < 0.55f }
     }
@@ -705,7 +717,7 @@ fun ControlCenterOverlayHost(
     val notificationsNestedScroll = remember(notificationsListState, gesturesEnabled) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!gesturesEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (!gesturesEnabled || isClosing || source != NestedScrollSource.UserInput) return Offset.Zero
                 val dy = available.y
                 if (dy == 0f) return Offset.Zero
 
@@ -736,7 +748,7 @@ fun ControlCenterOverlayHost(
                 available: Offset,
                 source: NestedScrollSource
             ): Offset {
-                if (!gesturesEnabled || source != NestedScrollSource.UserInput) {
+                if (!gesturesEnabled || isClosing || source != NestedScrollSource.UserInput) {
                     return Offset.Zero
                 }
                 if (consumed.y != 0f) {
@@ -909,15 +921,21 @@ fun ControlCenterOverlayHost(
                 .windowInsetsPadding(WindowInsets.displayCutout)
                 .padding(top = 12.dp)
         ) {
-            // BLOCK 1A (0.0f..0.65f): Clock, date, carrier & status icons slide smoothly via GPU graphicsLayer
+            // BLOCK 1A (0.0f..0.65f): Clock, date, carrier & status icons (-120f -> 0f, kink-free spring tail)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .graphicsLayer {
-                        val b1Raw = currentOpenProgress() / 0.65f
-                        alpha = b1Raw.coerceIn(0f, 1f)
-                        translationY = -(1f - b1Raw.coerceIn(0f, 1.06f)) * block1SlidePx
+                        val p = currentOpenProgress()
+                        val b1Pos = if (p <= 0.65f) {
+                            val t = p.coerceAtLeast(0f) / 0.65f
+                            1f - (1f - t) * (1f - t)
+                        } else {
+                            1f + (p - 1f).coerceAtLeast(0f) * 0.8f
+                        }
+                        alpha = (p / 0.65f).coerceIn(0f, 1f)
+                        translationY = -120f * (1f - b1Pos)
                     }
                     .panelVerticalDragInterceptor(
                         enabled = gesturesEnabled,
@@ -994,17 +1012,23 @@ fun ControlCenterOverlayHost(
                         )
                 )
 
-                // BLOCK 1B (0.0f..0.65f): Quick tiles (+ Stage 2 brightness/grid) with elastic 0.94f->1.0f GPU scale
+                // BLOCK 1B (0.0f..0.65f): Quick tiles (-120f -> 0f, scale 0.88f -> 1.0f, kink-free spring tail)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                         .zIndex(1f)
                         .graphicsLayer {
-                            val b1Raw = currentOpenProgress() / 0.65f
-                            val s = 0.94f + 0.06f * b1Raw.coerceIn(0f, 1.04f)
-                            alpha = b1Raw.coerceIn(0f, 1f)
-                            translationY = -(1f - b1Raw.coerceIn(0f, 1.06f)) * block1SlidePx
+                            val p = currentOpenProgress()
+                            val b1Pos = if (p <= 0.65f) {
+                                val t = p.coerceAtLeast(0f) / 0.65f
+                                1f - (1f - t) * (1f - t)
+                            } else {
+                                1f + (p - 1f).coerceAtLeast(0f) * 0.8f
+                            }
+                            val s = 0.88f + 0.12f * b1Pos
+                            alpha = (p / 0.65f).coerceIn(0f, 1f)
+                            translationY = -120f * (1f - b1Pos)
                             scaleX = s
                             scaleY = s
                             transformOrigin = TransformOrigin(0.5f, 0.15f)
@@ -1500,14 +1524,20 @@ fun ControlCenterOverlayHost(
                         onDragDelta = ::applyPanelDrag,
                         onDragEnd = ::settleDrag
                     ),
-                    // BLOCK 2 (0.25f..1.0f): Single static GPU block for notifications + bottom bar (no per-card anims!)
+                    // BLOCK 2 (0.30f..1.0f): Single static GPU block (-80f -> 0f, alpha, zero per-card anims!)
                     modifier = Modifier
                         .fillMaxSize()
                         .zIndex(if (showNotificationsInteractive) 2f else -1f)
                         .padding(top = compactGridHeightDp + 12.dp)
                         .graphicsLayer {
-                            val b2Raw = (currentOpenProgress() - 0.25f) / 0.75f
+                            val b2Raw = (currentOpenProgress() - 0.30f) / 0.70f
                             val b2Alpha = b2Raw.coerceIn(0f, 1f)
+                            val b2Pos = if (b2Raw <= 1f) {
+                                val t = b2Raw.coerceIn(0f, 1f)
+                                1f - (1f - t) * (1f - t)
+                            } else {
+                                b2Raw
+                            }
                             val e = expandProgress.value.coerceIn(0f, 1f)
                             val travel = (brightnessSlotHeightPx + (fullGridHeightPx - compactGridHeightPx) + gridTopGapPx)
                                 .coerceAtLeast(180f)
@@ -1517,7 +1547,7 @@ fun ControlCenterOverlayHost(
                             translationY = if (stage1Fade <= 0.01f) {
                                 containerHeightPx
                             } else {
-                                (e * travel * 0.45f) - (1f - b2Raw.coerceIn(0f, 1.06f)) * block2SlidePx
+                                (e * travel * 0.45f) - 80f * (1f - b2Pos)
                             }
                         }
                         .panelVerticalDragInterceptor(

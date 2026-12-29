@@ -110,6 +110,7 @@ class ControlCenterService : Service() {
     private val _liveBlurActive = MutableStateFlow(false)
     private var crossWindowBlurListener: Consumer<Boolean>? = null
     private var guideHideRunnable: Runnable? = null
+    private var deferredOpenRefreshRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -150,6 +151,8 @@ class ControlCenterService : Service() {
     override fun onDestroy() {
         guideHideRunnable?.let { mainHandler.removeCallbacks(it) }
         guideHideRunnable = null
+        deferredOpenRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        deferredOpenRefreshRunnable = null
         _isRunning.value = false
         _usingAccessibilityOverlay.value = false
         isPanelOpen = false
@@ -793,12 +796,6 @@ class ControlCenterService : Service() {
         isPanelOpen = true
         isClosing = false
         _isPanelVisible.value = true
-        systemController.refreshStatus()
-        PixelNotificationListener.instance?.refreshNotifications()
-        PixelNotificationListener.instance?.refreshMediaSessions()
-        serviceScope.launch {
-            WallpaperBlurHelper.refreshFromSystemWallpaper(this@ControlCenterService, force = false)
-        }
 
         val initialBlurPx = if (_liveBlurActive.value) maxBlurRadiusPx() else 0
         runCatching {
@@ -808,7 +805,7 @@ class ControlCenterService : Service() {
             )
         }
 
-        // Let Compose's unified panelProgress Animatable drive the entire pull/open at 60 FPS
+        // Let Compose's single animateFloatAsState drive the opening spring uninterrupted on frame 0
         view.animate().cancel()
         view.alpha = 1f
         view.scaleX = 1f
@@ -816,6 +813,20 @@ class ControlCenterService : Service() {
         view.translationY = 0f
         view.visibility = View.VISIBLE
         applyFullscreenImmersive(view)
+
+        // Defer IPC/StateFlow/blur refreshes until AFTER the opening spring finishes so it never hitches mid-way
+        deferredOpenRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        val refreshTask = Runnable {
+            if (!isPanelOpen || isClosing) return@Runnable
+            systemController.refreshStatus()
+            PixelNotificationListener.instance?.refreshNotifications()
+            PixelNotificationListener.instance?.refreshMediaSessions()
+            serviceScope.launch {
+                WallpaperBlurHelper.refreshFromSystemWallpaper(this@ControlCenterService, force = false)
+            }
+        }
+        deferredOpenRefreshRunnable = refreshTask
+        mainHandler.postDelayed(refreshTask, 380L)
     }
 
     private fun hidePanel(immediate: Boolean = false) {
@@ -827,6 +838,8 @@ class ControlCenterService : Service() {
         }
         val view = panelView
         val wm = panelWindowManager ?: appWindowManager
+        deferredOpenRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        deferredOpenRefreshRunnable = null
         isPanelOpen = false
         lastCloseMillis = System.currentTimeMillis()
         dragDeltaPx.value = 0f
